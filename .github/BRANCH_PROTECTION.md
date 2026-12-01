@@ -6,12 +6,11 @@ O repositório tem uma branch permanente, a `main`. Aplicar uma ruleset para ela
   escrita;
 - conversas resolvidas antes do merge;
 - aprovação anterior descartada quando novos commits alterarem o PR;
+- checks obrigatórios `Python lint` e `Python tests`, do workflow
+  `.github/workflows/_checks.yml`;
+- branch atualizada com a base antes do merge (`strict status checks`);
 - bloqueio de force push e de deleção da branch;
 - nenhuma exceção permanente para push direto.
-
-O repositório não tem workflows do GitHub Actions, então a ruleset não deve
-exigir checks de status: um check obrigatório que nunca roda bloqueia o merge.
-A validação (lint, formatação e testes) é local; veja `CONTRIBUTING.md`.
 
 A revisão pelos owners de `.github/CODEOWNERS` não é obrigatória. O GitHub
 apenas solicita a revisão deles de forma automática. A aprovação extra para

@@ -19,7 +19,8 @@ após o merge.
 Use [uv](https://docs.astral.sh/uv/). O arquivo `.python-version` fixa o Python
 3.11, e o uv baixa essa versão automaticamente.
 
-O repositório não tem CI: rode os comandos abaixo antes de abrir o Pull Request.
+Os comandos abaixo repetem os checks do CI (`.github/workflows/_checks.yml`), que
+roda o lint e os testes em todo Pull Request para `main` e em todo push na `main`:
 
 ```bash
 uv sync --locked
