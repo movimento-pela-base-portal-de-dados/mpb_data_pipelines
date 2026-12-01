@@ -6,7 +6,7 @@ from pathlib import Path
 # Arquivos
 # --------------------------------------------------------------------------------------------
 
-DEFAULT_PLANILHA = Path("input/teste_organização_observatório (4).xlsx")
+DEFAULT_PLANILHA = Path("input/teste_organização_observatório (5).xlsx")
 # Diretório de saída: recebe o CSV, o JSON e os arquivos baixados. O `caminho_arquivo` de cada
 # recurso é relativo a este diretório.
 DEFAULT_SAIDA_DIR = Path("output")
@@ -23,7 +23,8 @@ CSV_COLUNA_LINHA = "linha"
 CSV_PREFIXO_RECURSO = "recurso."
 CSV_CAMPO_STATUS = "status"
 CSV_CAMPO_CAMINHO_ARQUIVO = "caminho_arquivo"
-CSV_CAMPOS_RECURSO = ("links", CSV_CAMPO_STATUS, CSV_CAMPO_CAMINHO_ARQUIVO, "erro")
+CSV_CAMPO_LINKS = "links"
+CSV_CAMPOS_RECURSO = (CSV_CAMPO_LINKS, CSV_CAMPO_STATUS, CSV_CAMPO_CAMINHO_ARQUIVO, "erro")
 
 # --------------------------------------------------------------------------------------------
 # Planilha
@@ -51,9 +52,8 @@ COL_OBJETIVO = "Objetivo"
 COL_APOIO = "Apoio"
 COL_REALIZACAO = "Realização"
 COL_RECORTE = "Recorte"
+# A planilha repete o cabeçalho `Resumo` (colunas Q e U); só a primeira (Q) é extraída.
 COL_RESUMO = "Resumo"
-# A planilha repete o cabeçalho `Resumo` (colunas Q e U); o pandas lê a segunda como `Resumo.1`.
-COL_RESUMO_2 = "Resumo.1"
 COL_TRADUCAO = "Tradução"
 COL_RELATORIO = "Relatório"
 COL_SUMARIO = "Sumário"
@@ -73,12 +73,6 @@ COLUNAS_LINK = {
     COL_SUMARIO: TIPO_DOC_SUMARIO,
     COL_FICHA_SITE: TIPO_DOC_FICHA_SITE,
 }
-# Colunas cujo texto pode marcar o arquivo de um recurso como "não divulgar".
-COLUNAS_FORMATO = {COL_FORMATO: TIPO_DOC_DOCUMENTO}
-
-# Marcações de "não divulgar" na coluna `Formato do arquivo`, na célula ou no link: o arquivo
-# não é baixado nem publicado.
-MARCAS_NAO_DIVULGAR = ("não divulgar", "nao divulgar", "nao_divulgar")
 
 # --------------------------------------------------------------------------------------------
 # Limpeza (`clean.py`)
@@ -107,7 +101,6 @@ CORRECOES = {
     r"\bahabilidades\b": "habilidades",
     r"\bldieranças\b": "lideranças",
     r"\binduçao\b": "indução",
-    r"\bViidigal\b": "Vidigal",
     r"\bcarga horário\b": "carga horária",
     r"\banos anos\b": "anos",
     r"\bbem sucedidas\b": "bem-sucedidas",
@@ -161,14 +154,10 @@ SEPARADORES_LISTAS = {
 # minúsculas são resolvidas pela grafia mais comum na coluna.
 SINONIMOS = {
     "Análise de Políticas Públicas": "Analistas de Políticas Públicas",
-    "Analítica": "Analistas de Políticas Públicas",
     "MPB": "Movimento pela Base",
-    "MpB": "Movimento pela Base",
-    "Danilo Dalmon": "Danilo Leite Dalmon",
 }
 # Valores digitados na coluna errada: são descartados com aviso.
 VALORES_FORA_DO_LUGAR = {
-    COL_PUBLICO: ("Tradução", "Estudo de caso"),
     COL_OBJETIVO: ("Análise",),
 }
 # Marca de dúvida deixada por quem preencheu (`Não?`, `MPB?`): o valor é usado, com aviso.
@@ -176,6 +165,9 @@ MARCA_DUVIDA = "?"
 
 # Instrução na coluna `Palavras chave`: a pesquisa é publicada como privada.
 MARCAS_NAO_PUBLICAR = ("não publicar", "nao publicar")
+# Instrução na coluna `Formato do arquivo` (ou nas colunas de link): o arquivo é baixado e
+# publicado, mas a pesquisa vai como privada.
+MARCAS_NAO_DIVULGAR = ("não divulgar", "nao divulgar", "nao_divulgar")
 
 # `Formato do arquivo` (slug) -> formato do recurso, usado quando o arquivo não tem extensão.
 FORMATOS_ARQUIVO = {"pdf": "PDF", "word": "DOCX", "ppt": "PPTX", "excel": "XLSX"}
@@ -204,19 +196,28 @@ SLUG_MAX_LEN = 90
 
 DATASET_TYPE = "pesquisa"
 
-OPCOES_TEMA = ("conteudo_curricular", "implementacao", "revisao_politica_curricular")
-# `Políticas Educacionais` e `Ensino e aprendizagem` não têm opção no schema: ficam de fora
-# com aviso.
+OPCOES_TEMA = (
+    "conteudos_competencias",
+    "implementacao_bncc",
+    "revisao_politica_curricular",
+    "politicas_educacionais",
+    "ensino_aprendizagem",
+)
+# Os rótulos do schema, que são os textos da planilha.
 APELIDOS_TEMA = {
-    "Conteúdos e competências": ("conteudo_curricular",),
-    "Implementação da BNCC": ("implementacao",),
+    "Conteúdos e competências": ("conteudos_competencias",),
+    "Implementação da BNCC": ("implementacao_bncc",),
     "Revisão de política curricular": ("revisao_politica_curricular",),
+    "Políticas Educacionais": ("politicas_educacionais",),
+    "Ensino e Aprendizagem": ("ensino_aprendizagem",),
 }
+
+# Os textos da planilha (`Formação docente`, `Currículo`...) já são os valores sem acento.
+OPCOES_ALAVANCA = ("todas", "avaliacao", "curriculo", "formacao_docente")
 
 OPCOES_ETAPA = ("educacao_infantil", "ensino_fundamental", "ensino_medio")
 APELIDOS_ETAPA = {
     "Todas": OPCOES_ETAPA,
-    "AF EF": ("ensino_fundamental",),
 }
 
 OPCOES_TIPO_ESTUDO = (
@@ -252,7 +253,6 @@ SEPARADOR_TAG_STRING = ","
 # Status do download (campo `status` de cada recurso).
 DOWNLOAD_OK = "baixado"
 DOWNLOAD_SEM_LINK = "sem_link"
-DOWNLOAD_NAO_DIVULGAR = "nao_divulgar"
 DOWNLOAD_REQUER_AUTENTICACAO = "requer_autenticacao"
 DOWNLOAD_NAO_E_ARQUIVO = "nao_e_arquivo"
 DOWNLOAD_ERRO = "erro"

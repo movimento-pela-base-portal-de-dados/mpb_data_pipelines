@@ -21,10 +21,11 @@ Lê `output/pesquisas.csv` (valores brutos da planilha, gerado por `extrair_pesq
 Limpeza (veja `scripts/README.md` para os problemas da planilha):
 
 - todas as colunas: tira caracteres invisíveis e espaços repetidos, corrige erros de digitação
-  (`CORRECOES`) e troca os marcadores de vazio (`0`, `#N/A`, `#VALUE!`, `-`, `N/a`) por nada;
+  (`CORRECOES`) e troca os marcadores de vazio (`0`, `#N/A`, `#REF!`, `#VALUE!`, `-`, `N/a`)
+  por nada;
 - título: tira a caixa alta, mantendo siglas e nomes próprios;
-- colunas com opções no schema (tema, etapa, tipo de estudo, observatório, recorte): convertidas
-  para os valores do schema, por apelido ou pelo texto;
+- colunas com opções no schema (tema, alavanca, etapa, tipo de estudo, observatório, recorte):
+  convertidas para os valores do schema, por apelido ou pelo texto;
 - colunas de lista (público, tópico, apoio, realização): divididas, com grafias unificadas;
 - palavras-chave: tags válidas do CKAN, em minúsculas (menos siglas e nomes próprios);
 - resumo: partes separadas por `//` viram parágrafos e comentários `[Nome: ...]` saem;
@@ -61,7 +62,6 @@ from .constants import (
     COL_RECORTE,
     COL_RELATORIO,
     COL_RESUMO,
-    COL_RESUMO_2,
     COL_SUMARIO,
     COL_TEMA,
     COL_TIPO_ESTUDO,
@@ -71,6 +71,7 @@ from .constants import (
     COLUNAS_LINK,
     CORRECOES,
     CSV_CAMPO_CAMINHO_ARQUIVO,
+    CSV_CAMPO_LINKS,
     CSV_CAMPO_STATUS,
     CSV_COLUNA_ABA,
     CSV_COLUNA_LINHA,
@@ -84,7 +85,9 @@ from .constants import (
     FORMATOS_ARQUIVO,
     JSON_NOME,
     MARCA_DUVIDA,
+    MARCAS_NAO_DIVULGAR,
     MARCAS_NAO_PUBLICAR,
+    OPCOES_ALAVANCA,
     OPCOES_ETAPA,
     OPCOES_OBSERVATORIO,
     OPCOES_RECORTE,
@@ -240,6 +243,8 @@ tipos_documento = list(dict.fromkeys(COLUNAS_LINK.values()))
 
 pesquisas = []
 nomes_usados: set[str] = set()
+# Título e ano -> primeira linha com eles, para avisar de linhas repetidas na planilha.
+primeira_linha: dict[tuple[str, str | None], str] = {}
 for i, linha in enumerate(df.to_dict("records")):
     dataset: dict[str, object] = {"type": DATASET_TYPE}
     avisos: list[str] = []
@@ -256,6 +261,13 @@ for i, linha in enumerate(df.to_dict("records")):
     titulo = com_termos_proprios("".join(palavras))
     dataset["title"] = titulo[:1].upper() + titulo[1:]
 
+    # Mesmo título no mesmo ano: provavelmente a linha foi copiada. Vai como outra pesquisa.
+    chave = (slugify(dataset["title"]), linha[COL_ANO])
+    origem = f"{linha[CSV_COLUNA_ABA]}:{linha[CSV_COLUNA_LINHA]}"
+    if chave in primeira_linha:
+        avisos.append(f"{COL_TITULO}: título e ano repetidos da linha {primeira_linha[chave]}")
+    primeira_linha.setdefault(chave, origem)
+
     # `name`: slug do título. Títulos repetidos recebem o ano e, se ainda repetir, um número.
     base = slugify(dataset["title"])[:SLUG_MAX_LEN].strip("-")
     nome = base
@@ -268,9 +280,10 @@ for i, linha in enumerate(df.to_dict("records")):
     nomes_usados.add(nome)
     dataset["name"] = nome
 
-    # Tema, tipo de estudo e observatório: uma opção do schema.
+    # Tema, alavanca, tipo de estudo e observatório: uma opção do schema.
     for coluna, campo, opcoes, apelidos in (
         (COL_TEMA, "tema", OPCOES_TEMA, APELIDOS_TEMA),
+        (COL_ALAVANCA, "alavanca", OPCOES_ALAVANCA, {}),
         (COL_TIPO_ESTUDO, "tipo_estudo", OPCOES_TIPO_ESTUDO, {}),
         (COL_OBSERVATORIO, "observatorio", OPCOES_OBSERVATORIO, {}),
     ):
@@ -296,14 +309,29 @@ for i, linha in enumerate(df.to_dict("records")):
             dataset[campo] = escolhidas
         avisos.extend(f"{coluna}: {parte!r} sem opção em `{campo}`" for parte in sem_opcao)
 
-    if linha[COL_ALAVANCA]:
-        dataset["alavanca"] = linha[COL_ALAVANCA]
-
     if linha[COL_ANO]:
         if linha[COL_ANO].isdigit():
             dataset["ano"] = int(linha[COL_ANO])
         else:
             avisos.append(f"{COL_ANO}: {linha[COL_ANO]!r} não é um ano")
+
+    # `private` vai sempre, para que o `package_patch` torne pública de novo uma pesquisa que
+    # deixou de ter `Não publicar` ou `Não divulgar`.
+    dataset["private"] = False
+
+    # `Não divulgar` (no formato do arquivo ou nas colunas de link): o arquivo é baixado e
+    # publicado, mas a pesquisa vai como privada.
+    textos = {coluna: linha[coluna] for coluna in (COL_FORMATO, *COLUNAS_LINK)}
+    for tipo in tipos_documento:
+        textos[f"recurso `{tipo}`"] = linha[f"{CSV_PREFIXO_RECURSO}{tipo}.{CSV_CAMPO_LINKS}"]
+    marcadas = [
+        f"{coluna}: {texto!r}"
+        for coluna, texto in textos.items()
+        if texto and any(marca in texto.casefold() for marca in MARCAS_NAO_DIVULGAR)
+    ]
+    if marcadas:
+        dataset["private"] = True
+        avisos.append(f"{marcadas[0]}; publicada como privada, com o arquivo")
 
     # Palavras-chave: `Não publicar` é instrução, não tag. A pesquisa vai como privada.
     palavras = linha[COL_PALAVRAS_CHAVE] or ""
@@ -349,9 +377,8 @@ for i, linha in enumerate(df.to_dict("records")):
     if objetivo:
         dataset["objetivo"] = objetivo[:1].upper() + objetivo[1:]
 
-    # Resumo (`notes`): o primeiro `Resumo` preenchido. `//` vira parágrafo e comentários
-    # internos (`[Danilo: ...]`) saem.
-    resumo = linha[COL_RESUMO] or linha[COL_RESUMO_2]
+    # Resumo (`notes`): `//` vira parágrafo e comentários internos (`[Danilo: ...]`) saem.
+    resumo = linha[COL_RESUMO]
     if resumo:
         for comentario in re.findall(RE_COMENTARIO_INTERNO, resumo):
             avisos.append(f"{COL_RESUMO}: comentário interno removido: {comentario.strip()!r}")
@@ -396,7 +423,6 @@ for i, linha in enumerate(df.to_dict("records")):
 
     # Recursos: os arquivos baixados pelo `extrair_pesquisas.py`. O formato vem da extensão do
     # arquivo ou, sem extensão, da coluna `Formato do arquivo`.
-    # `Não divulgar` nessa coluna já aparece no status do recurso (`nao_divulgar`).
     formato_planilha = FORMATOS_ARQUIVO.get(slugify(linha[COL_FORMATO] or "", "_"))
     recursos = []
     for tipo in tipos_documento:

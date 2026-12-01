@@ -2,11 +2,11 @@
 
 Lê as abas `2023`, `2024` e `2025-2026` (veja `ABAS` em `constants.py`; a aba `Metadados` é
 ignorada) e grava uma linha por pesquisa com o valor bruto de cada célula: este script não trata
-nem normaliza os valores. A conversão para o schema `pesquisa` do CKAN é feita pelo
-`publicar_ckan.py`, que lê este CSV.
+nem normaliza os valores. A conversão para o schema `pesquisa` do CKAN é feita pelo `clean.py`,
+que lê este CSV.
 
 Também baixa os arquivos das colunas de recurso (`Link acesso`, `Relatório`, `Sumário`,
-`Ficha site`), pelo hiperlink da célula ou pelo texto, se ele for uma URL. Os links do SharePoint
+`Ficha site`), pelo texto da célula, se ele for uma URL, ou pelo hiperlink. Os links do SharePoint
 são baixados com o Playwright: o script faz o login da Microsoft com `SHAREPOINT_USER` e
 `SHAREPOINT_PASSWORD` do `.env` e guarda a sessão em `.sharepoint_state.json`. Na primeira vez,
 instale o navegador com `uv run playwright install chromium`.
@@ -24,8 +24,8 @@ Saída (em `--saida-dir`, padrão `output/`):
 Colunas do CSV:
 
 - `aba`, `linha`: de onde veio a pesquisa.
-- as colunas da planilha, na mesma ordem, com o cabeçalho e o valor como estão na planilha
-  (o cabeçalho `Resumo` aparece duas vezes, como na planilha).
+- as colunas da planilha, na mesma ordem, com o cabeçalho e o valor como estão na planilha.
+  Se um cabeçalho se repete (`Resumo`, nas colunas Q e U), só a primeira coluna entra.
 - `recurso.<tipo>.links`, `.status`, `.caminho_arquivo` e `.erro` para cada `tipo_documento`.
   `caminho_arquivo` é relativo a `--saida-dir` e fica vazio se o download não ocorreu.
 """
@@ -37,6 +37,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -55,7 +56,6 @@ from .constants import (
     ABAS,
     ARQUIVOS_SUBDIR,
     COL_TITULO,
-    COLUNAS_FORMATO,
     COLUNAS_LINK,
     CSV_CAMPO_CAMINHO_ARQUIVO,
     CSV_CAMPOS_RECURSO,
@@ -70,7 +70,6 @@ from .constants import (
     DOWNLOAD_CHUNK_BYTES,
     DOWNLOAD_ERRO,
     DOWNLOAD_MAX_BYTES,
-    DOWNLOAD_NAO_DIVULGAR,
     DOWNLOAD_NAO_E_ARQUIVO,
     DOWNLOAD_OK,
     DOWNLOAD_PULADO,
@@ -87,7 +86,6 @@ from .constants import (
     GOOGLE_DRIVE_HOST,
     HOSTS_AUTENTICADOS,
     LINHA_CABECALHO,
-    MARCAS_NAO_DIVULGAR,
     NOME_ARQUIVO_PADRAO,
     RE_SHAREPOINT_PREFIXO_REDIRECIONAMENTO,
     SELETOR_EMAIL,
@@ -126,13 +124,17 @@ class Coluna:
 
     @property
     def tipo_documento(self) -> str | None:
-        return COLUNAS_LINK.get(self.nome) or COLUNAS_FORMATO.get(self.nome)
+        return COLUNAS_LINK.get(self.nome)
 
 
 def ler_colunas(cabecalhos: Iterable[Cell]) -> list[Coluna]:
-    return [
-        Coluna(cell.column_letter, str(cell.value)) for cell in cabecalhos if cell.value is not None
-    ]
+    """Colunas com cabeçalho. Cabeçalho repetido (`Resumo`, em Q e U): só a primeira coluna."""
+    colunas: dict[str, Coluna] = {}
+    for cell in cabecalhos:
+        if cell.value is not None:
+            coluna = Coluna(cell.column_letter, str(cell.value))
+            colunas.setdefault(coluna.nome, coluna)
+    return list(colunas.values())
 
 
 def vazia(valor: object) -> bool:
@@ -144,41 +146,31 @@ def is_url(valor: object) -> bool:
 
 
 def links_da_celula(cell: Cell) -> list[str]:
-    """Destino do hiperlink primeiro, depois o texto (se for URL).
+    """O texto da célula, se for URL; senão, o destino do hiperlink.
 
-    Em algumas linhas o texto aponta para o SharePoint e o hiperlink para o PDF público.
+    O texto é o que quem preenche a planilha vê e corrige. O hiperlink pode ficar desatualizado
+    ao colar um link novo por cima: em algumas linhas ele aponta para o arquivo da linha vizinha.
+    Por isso o hiperlink só é usado quando o texto não é um link.
     """
-    candidatos = []
-    if cell.hyperlink is not None and is_url(cell.hyperlink.target):
-        candidatos.append(cell.hyperlink.target.strip())
+    hiperlink = cell.hyperlink.target.strip() if cell.hyperlink and cell.hyperlink.target else None
     if is_url(cell.value):
-        candidatos.append(cell.value.strip())
-    return list(dict.fromkeys(candidatos))
-
-
-def nao_divulgar(textos: Iterable[object]) -> bool:
-    textos = [str(texto or "").lower() for texto in textos]
-    return any(marca in texto for texto in textos for marca in MARCAS_NAO_DIVULGAR)
+        texto = cell.value.strip()
+        if is_url(hiperlink) and hiperlink != texto:
+            print(
+                f"aviso: {cell.parent.title}!{cell.coordinate}: o hiperlink é diferente do texto;"
+                " usado o texto",
+                file=sys.stderr,
+            )
+        return [texto]
+    return [hiperlink] if is_url(hiperlink) else []
 
 
 def recursos_da_linha(colunas: list[Coluna], cells: dict[str, Cell]) -> list[dict]:
-    """Links de cada `tipo_documento` e se o arquivo pode ser divulgado."""
-    recursos: dict[str, dict] = {}
-    for coluna in colunas:
-        if (tipo := coluna.tipo_documento) is None:
-            continue
-        cell = cells[coluna.letra]
-        recurso = recursos.setdefault(tipo, {"tipo_documento": tipo, "links": [], "textos": []})
-        recurso["textos"].append(cell.value)
-        if coluna.nome in COLUNAS_LINK:
-            recurso["links"] = links_da_celula(cell)
+    """Links de cada `tipo_documento`."""
     return [
-        {
-            "tipo_documento": r["tipo_documento"],
-            "links": r["links"],
-            "divulgar": not nao_divulgar([*r["textos"], *r["links"]]),
-        }
-        for r in recursos.values()
+        {"tipo_documento": coluna.tipo_documento, "links": links_da_celula(cells[coluna.letra])}
+        for coluna in colunas
+        if coluna.tipo_documento
     ]
 
 
@@ -282,6 +274,9 @@ def url_de_download_sharepoint(link: str) -> str:
 
 
 def _sanitizar_nome(nome: str) -> str:
+    # O SharePoint pode mandar os acentos decompostos (`i` + acento); sem o NFC, o acento
+    # isolado não é `\w` e vira `_` (`Curri_culos`).
+    nome = unicodedata.normalize("NFC", nome)
     nome = PurePosixPath(nome.replace("\\", "/")).name
     nome = re.sub(r"[^\w.\- ()]", "_", nome).strip(" .")
     return nome or NOME_ARQUIVO_PADRAO
@@ -448,7 +443,7 @@ def registrar_download(recurso: dict, resultado: ResultadoDownload, saida_dir: P
 
 def sessao_sharepoint(pesquisas: list[dict], visivel: bool) -> SharePoint | None:
     """Sessão do SharePoint, se há links para lá e credenciais no `.env`."""
-    links = (link for p in pesquisas for r in p["recursos"] if r["divulgar"] for link in r["links"])
+    links = (link for p in pesquisas for r in p["recursos"] for link in r["links"])
     if not any(urlparse(link).netloc.lower().endswith(HOSTS_AUTENTICADOS) for link in links):
         return None
     usuario = os.environ.get(ENV_SHAREPOINT_USUARIO)
@@ -473,13 +468,11 @@ def baixar_arquivos(pesquisas: list[dict], saida_dir: Path, sharepoint_visivel: 
     with client, sharepoint or contextlib.nullcontext():
         for i, pesquisa in enumerate(pesquisas, start=1):
             for recurso in pesquisa["recursos"]:
-                if recurso["divulgar"]:
-                    destino = saida_dir / ARQUIVOS_SUBDIR / pesquisa["aba"]
-                    destino /= str(pesquisa["linha"])
-                    destino /= recurso["tipo_documento"]
-                    resultado = baixar_arquivo(client, sharepoint, recurso["links"], destino)
-                else:
-                    resultado = ResultadoDownload(status=DOWNLOAD_NAO_DIVULGAR)
+                # `Não divulgar` também é baixado: o `clean.py` publica a pesquisa como privada.
+                destino = saida_dir / ARQUIVOS_SUBDIR / pesquisa["aba"]
+                destino /= str(pesquisa["linha"])
+                destino /= recurso["tipo_documento"]
+                resultado = baixar_arquivo(client, sharepoint, recurso["links"], destino)
                 registrar_download(recurso, resultado, saida_dir)
             status = ", ".join(
                 f"{r['tipo_documento']}={r['status']}"
@@ -502,10 +495,7 @@ def _celula_csv(valor: object) -> object:
 
 
 def escrever_csv(caminho: Path, colunas: list[Coluna], pesquisas: list[dict]) -> None:
-    """Uma pesquisa por linha: origem, valores brutos da planilha e status dos recursos.
-
-    Usa `csv.writer` (e não `DictWriter`) porque a planilha tem cabeçalhos repetidos.
-    """
+    """Uma pesquisa por linha: origem, valores brutos da planilha e status dos recursos."""
     tipos = list(dict.fromkeys(c.tipo_documento for c in colunas if c.tipo_documento))
     cabecalho = [
         CSV_COLUNA_ABA,
