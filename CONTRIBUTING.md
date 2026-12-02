@@ -27,6 +27,7 @@ uv sync --locked
 uv run pre-commit install
 uv run ruff check .
 uv run ruff format --check .
+uv run pyrefly check
 uv run pytest -q
 ```
 
@@ -35,7 +36,8 @@ As constantes de cada pacote ficam no `constants.py` do próprio diretório
 
 `pre-commit install` instala dois hooks Git. No `git commit`, o Ruff corrige e
 formata os arquivos em stage; se houver mudança, o commit é bloqueado para
-revisão e novo `git add`. No `git push`, o Ruff verifica o repositório inteiro.
+revisão e novo `git add`. No `git push`, o Ruff verifica o repositório inteiro e o
+Pyrefly checa os tipos.
 `--no-verify` ignora os hooks.
 
 Novas dependências entram com `uv add` (ou `uv add --dev`); o `uv.lock` é
