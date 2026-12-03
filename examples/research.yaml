@@ -1,0 +1,39 @@
+# Input file for `scripts.validate` and `scripts.publish`: a list of research datasets, using
+# the field names of `ckan_mpb.Research`.
+#
+# - `name` (the slug in the dataset URL), `title` and `keywords` are required.
+# - Fields with choices take the enum value, which is the CKAN `value` (not the label shown in
+#   the portal). Ex.: `thematic_group: implementacao_bncc`.
+# - `private: true` publishes the research as private.
+# - `files` are uploaded; paths are relative to this file. `links` point to a URL.
+
+- name: example-research
+  title: Example research
+  keywords: [BNCC, currículo, ensino médio]
+  thematic_group: implementacao_bncc
+  lever: curriculo
+  education_stages: [ensino_fundamental, ensino_medio]
+  study_type: analise
+  year: 2025
+  observatory: sim
+  audience: [Secretarias]
+  topics: [Implementação da BNCC]
+  objective: Show the format of the input file.
+  support: [Movimento pela Base]
+  conducted_by: [Movimento pela Base]
+  scopes: [brasil]
+  summary: |
+    Summary of the research, in Markdown.
+  alternative_title: Pesquisa de exemplo
+  search_terms: [example research]
+  license: cc-by-4.0
+  private: true
+  links:
+    - name: Documento
+      url: https://example.org/research.pdf
+      document_type: documento
+      format: PDF
+  # files:
+  #   - path: files/report.pdf
+  #     name: Relatório
+  #     document_type: relatorio

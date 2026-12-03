@@ -28,3 +28,10 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-push]
+      - id: pyrefly-check
+        name: pyrefly check
+        entry: uv run --frozen pyrefly check
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

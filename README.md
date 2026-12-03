@@ -3,17 +3,14 @@
 Pipelines de aquisição, tratamento, validação e publicação de dados do Portal de Dados Movimento pela Base.
 
 ## Escopo
-Fluxo esperado: fonte -> extração -> `S3/raw` -> validação/transformação -> `S3/processed` -> `S3/published` -> API CKAN.
 
 A aplicação CKAN possui ciclo de vida independente. Este repositório não deve conter infraestrutura AWS nem código da aplicação CKAN.
 
 ## Estrutura
-- `src/mpb_data_pipelines/flows`: flows e tasks Prefect (apenas orquestração).
-- `src/mpb_data_pipelines/connectors`: aquisição por API, arquivos, web e outras fontes.
-- `transforms`: limpeza, padronização e enriquecimento.
-- `quality`: regras e validações de qualidade.
-- `publish`: publicação em S3 e integração com a API CKAN.
-- `schemas`: mapeamentos entre colunas das fontes e campos do schema CKAN.
+- `src/ckan_mpb`: biblioteca para publicar pesquisas no CKAN (modelo `Research`, enums do schema
+  e cliente `CKAN_MPB`).
+- `src/scripts`: scripts executados manualmente (`validate` e `publish`).
+- `examples`: arquivos de entrada de exemplo.
 - `tests`: testes automatizados.
 - `docs`: contratos e decisões técnicas.
 
@@ -30,21 +27,194 @@ uv sync                      # cria .venv com dependências de desenvolvimento
 uv run pre-commit install    # instala os hooks de commit e push
 ```
 
-Os hooks executam o Ruff (lint e formatação):
+Os hooks executam o Ruff (lint e formatação) e o Pyrefly (tipos):
 - `git commit`: corrige os arquivos em stage. Se algo mudar, o commit é bloqueado; revise, faça `git add` e repita.
-- `git push`: verifica o repositório inteiro, como o check `Python lint` do CI.
+- `git push`: verifica o repositório inteiro e roda o Pyrefly (checagem de tipos).
 
 Para executar manualmente: `uv run pre-commit run --all-files`.
 
+## Enviar uma pesquisa para o CKAN
+
+O pacote `ckan_mpb` cria pesquisas (conjuntos de dados do tipo `pesquisa`) no CKAN do portal.
+Os metadados são validados duas vezes antes de qualquer envio:
+
+1. Ao montar a pesquisa: cada campo é conferido pelo modelo `Research` (campos obrigatórios,
+   opções de cada campo de escolha, formato do slug e das tags, arquivos que existem).
+2. Antes da primeira escrita: o cliente compara o modelo com o schema que o CKAN está rodando.
+   Se um campo ou uma opção mudou no CKAN, nada é enviado.
+
+`create_research` nunca sobrescreve: se já existe uma pesquisa com o mesmo `name`, o envio falha
+e o CKAN não muda. Para alterar uma pesquisa existente, use `update_research`.
+
+### 1. Configurar o acesso
+
+Copie `.env.example` para `.env` e preencha:
+
+| Variável | O que é |
+|---|---|
+| `CKAN_URL` | Endereço do CKAN, por exemplo `http://localhost:5000`. |
+| `CKAN_API_KEY` | Token de API do seu usuário no CKAN: no portal, **Perfil → Tokens de API**. |
+| `CKAN_OWNER_ORG` | `name` da organização que recebe as pesquisas. |
+
+O `.env` não é versionado. Nunca coloque o token no código.
+
+### 2. Uso básico
+
+```python
+from ckan_mpb import (
+    CKAN_MPB,
+    DocumentType,
+    EducationStage,
+    File,
+    Link,
+    Research,
+    ResearchAlreadyExistsError,
+    ThematicGroup,
+)
+
+# Monte a pesquisa. Os campos são validados aqui: um valor inválido levanta
+# `pydantic.ValidationError` antes de qualquer acesso ao CKAN.
+research = Research(
+    name="minha-pesquisa",  # slug da URL (/pesquisa/minha-pesquisa): minúsculas, números, - e _
+    title="Minha pesquisa",  # obrigatório
+    keywords=["BNCC", "currículo"],  # obrigatório: ao menos uma tag
+    # Campos de escolha usam enums, com as opções do schema do CKAN.
+    thematic_group=ThematicGroup.IMPLEMENTACAO_BNCC,
+    education_stages=[EducationStage.ENSINO_FUNDAMENTAL, EducationStage.ENSINO_MEDIO],
+    year=2025,
+    summary="Resumo da pesquisa, em Markdown.",
+    private=True,  # True: só membros da organização veem a pesquisa
+    # Arquivos locais, enviados por upload. O nome do recurso é o nome do arquivo, a menos
+    # que `name` seja informado.
+    files=[
+        File("caminho/para/relatorio.pdf", name="Relatório", document_type=DocumentType.RELATORIO)
+    ],
+    # Recursos que apontam para uma URL, sem upload.
+    links=[Link(url="https://example.org/pesquisa.pdf", name="Documento")],
+)
+
+# Sem argumentos, o cliente lê CKAN_URL, CKAN_API_KEY e CKAN_OWNER_ORG do .env.
+with CKAN_MPB() as ckan_mpb:
+    try:
+        # Confere o modelo com o schema do CKAN, cria a pesquisa e envia os recursos.
+        created = ckan_mpb.create_research(research)
+        print("Criada:", created["name"])
+    except ResearchAlreadyExistsError:
+        # Já existe uma pesquisa com esse `name`: nada foi alterado.
+        print("A pesquisa já existe.")
+```
+
+### 3. Consultar, atualizar e apagar pesquisas
+
+```python
+from ckan_mpb import CKAN_MPB, File, ResearchNotFoundError, ThematicGroup
+
+with CKAN_MPB() as ckan_mpb:
+    # Nomes de todas as pesquisas, inclusive as privadas, em ordem alfabética.
+    print(ckan_mpb.list_research())
+
+    # Lê uma pesquisa como `Research` (ou `None` se ela não existe). Os recursos não são
+    # carregados: `files` e `links` vêm vazios.
+    research = ckan_mpb.get_research("minha-pesquisa")
+
+    # Altere só o que precisa. Cada valor é validado na atribuição.
+    research.year = 2025
+    research.thematic_group = ThematicGroup.ENSINO_APRENDIZAGEM
+    # Recursos são comparados pelo nome: "Relatório" já existe e é substituído pelo novo
+    # arquivo; um nome novo cria um recurso; os recursos não listados continuam lá.
+    research.files = [File("caminho/para/relatorio-v2.pdf", name="Relatório")]
+
+    # Grava no CKAN. Os metadados passam a ser exatamente os do objeto.
+    ckan_mpb.update_research(research)
+
+    try:
+        # Move a pesquisa para a lixeira do CKAN. Ela some do portal e o `name` pode ser
+        # usado de novo por `create_research`.
+        ckan_mpb.delete_research("minha-pesquisa")
+    except ResearchNotFoundError:
+        print("A pesquisa não existe.")
+```
+
+`update_research` grava todos os metadados do objeto: um campo vazio no objeto é apagado no
+CKAN. Por isso, para alterar poucos campos, parta de `get_research`. O que ele não muda:
+- a organização da pesquisa;
+- a visibilidade, se `private` não for passado ao montar o `Research`. Uma pesquisa privada não
+  fica pública por esquecimento; para mudar, passe `private=True` ou `private=False`;
+- os recursos que não estão em `files` ou `links`.
+
+`get_research` levanta `pydantic.ValidationError` se os metadados no CKAN não passam na validação
+do modelo (por exemplo, uma pesquisa sem tags). Nesse caso, monte o `Research` completo e use
+`update_research`.
+
+`delete_research` não apaga de vez: a pesquisa fica na lixeira e só um sysadmin pode
+removê-la definitivamente (**Admin → Lixeira**).
+
+### 4. Campos da pesquisa
+
+| Campo em `Research` | Campo no CKAN | Tipo | Obrigatório |
+|---|---|---|---|
+| `name` | `name` (URL) | texto (slug) | sim |
+| `title` | `title` | texto | sim |
+| `keywords` | `tag_string` | lista de textos | sim |
+| `thematic_group` | `tema` | `ThematicGroup` | |
+| `lever` | `alavanca` | `Lever` | |
+| `education_stages` | `etapa` | lista de `EducationStage` | |
+| `study_type` | `tipo_estudo` | `StudyType` | |
+| `year` | `ano` | número inteiro | |
+| `observatory` | `observatorio` | `Observatory` | |
+| `audience` | `publico` | lista de textos | |
+| `topics` | `topico` | lista de textos | |
+| `objective` | `objetivo` | texto | |
+| `support` | `apoio` | lista de textos | |
+| `conducted_by` | `realizacao` | lista de textos | |
+| `scopes` | `recorte` | lista de `Scope` | |
+| `summary` | `notes` (Resumo) | texto (Markdown) | |
+| `alternative_title` | `titulo_alternativo` | texto | |
+| `search_terms` | `termos_busca` | lista de textos | |
+| `license` | `license_id` | `License` | |
+| `private` | `private` | `True` ou `False` (padrão `False`) | |
+| `files` | recursos com upload | lista de `File` | |
+| `links` | recursos com URL | lista de `Link` | |
+
+`File` e `Link` recebem `name`, `document_type` (`DocumentType`, padrão `DOCUMENTO`) e `format`
+(por exemplo `PDF`). Os nomes dos recursos não podem se repetir na mesma pesquisa.
+
+As opções de cada enum são os `value`s do schema `pesquisa` do mpb-ckan
+(`src/ckanext-mpb/ckanext/mpb/schemas/pesquisa.yaml`), definidos em `src/ckan_mpb/models.py`.
+
+### 5. Enviar várias pesquisas por arquivo
+
+Para enviar sem escrever código, descreva as pesquisas em YAML ou JSON, com os mesmos campos de
+`Research`, como em `examples/research.yaml`. Caminhos em `files` são relativos ao arquivo.
+
+```bash
+# Valida as pesquisas e compara o modelo com o schema do CKAN em CKAN_URL.
+uv run python -m scripts.validate examples/research.yaml
+
+# Valida, mostra o que seria enviado e avisa quais pesquisas já existem. Não envia nada.
+uv run python -m scripts.publish examples/research.yaml --dry-run
+
+# Envia. Se alguma pesquisa for inválida, nada é enviado.
+uv run python -m scripts.publish examples/research.yaml
+```
+
+Sem acesso ao CKAN, `scripts.validate --schema <pesquisa.yaml do mpb-ckan>` valida contra o
+arquivo do schema.
+
+### 6. Erros comuns
+
+| Erro | Causa | O que fazer |
+|---|---|---|
+| `pydantic.ValidationError` | Campo obrigatório vazio, opção inválida, slug ou tag fora do formato, arquivo inexistente. | Corrija o campo indicado na mensagem. |
+| `ResearchAlreadyExistsError` | Já existe uma pesquisa com o mesmo `name`. | Use outro `name` ou altere a pesquisa existente pelo portal. |
+| `SchemaMismatchError` | O schema do CKAN mudou (campo ou opção nova, removida ou que passou a ser obrigatória). | Atualize `src/ckan_mpb/models.py` e a cópia em `tests/fixtures/pesquisa.yaml`. |
+| `ResearchNotFoundError` | `update_research` ou `delete_research` com um `name` que não existe (ou que está na lixeira). | Confira o `name`; para criar, use `create_research`. |
+| `ResourceUploadError` | A pesquisa foi criada ou atualizada, mas o envio de um recurso falhou. | Rode `update_research` de novo: o recurso com o mesmo nome é substituído. |
+| `ConfigurationError` | Falta `CKAN_URL` ou `CKAN_OWNER_ORG`. | Preencha o `.env`. |
+| `CKANAPIError` | O CKAN recusou a ação, por exemplo por token inválido ou sem permissão. | Confira o token e se o usuário é membro da organização. |
+
 ## Preparação de engenharia
 
-O desenvolvimento segue branches curtas com Pull Requests para `staging`. A
-promoção para produção é um Pull Request de `staging` para `main`. Consulte
-`CONTRIBUTING.md` e `.github/BRANCH_PROTECTION.md` para os quality gates e o
-fluxo de CI/CD.
-
-## Orquestração
-
-As pipelines executam no Prefect 3 self-hosted, na EC2 do orquestrador, com um
-worker Docker. Consulte `docs/ORCHESTRATION.md` para a estrutura e
-`orchestrator/README.md` para a operação e o CI/CD. Ainda não há flows de dados implementados.
+O desenvolvimento segue branches curtas com Pull Requests para `main`. Consulte
+`CONTRIBUTING.md` e `.github/BRANCH_PROTECTION.md` para a validação e a proteção
+da branch.

@@ -8,18 +8,25 @@ version = "0.1.0"
 description = "Pipelines de dados do Portal Movimento pela Base"
 requires-python = ">=3.11"
 dependencies = [
-    "prefect>=3.8,<4",
-    "pyyaml>=6",
+    "httpx>=0.29.0",
+    "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
+    "pyyaml>=6.0.3",
 ]
 
-[tool.setuptools.package-data]
-mpb_data_pipelines = ["schemas/*.yaml"]
-
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "pre-commit>=4"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "pre-commit>=4",
+    "pyrefly>=1.5.1",
+    "types-pyyaml>=6.0.12.20261122",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
 testpaths = ["tests"]
 
 [tool.ruff]
@@ -27,3 +34,8 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.pyrefly]
+project-includes = ["src", "tests"]
+search-path = ["src", "."]
+preset = "default"
