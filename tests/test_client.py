@@ -192,6 +192,11 @@ def existing_research(fake: FakeCKAN, private: bool = True) -> dict[str, Any]:
             "owner_org": "other-org",
             "private": private,
             "ano": 2020,
+            # A `tema` group, linked by mpb-ckan, and a group created by the team in the portal.
+            "groups": [
+                {"id": "group-1", "name": "implementacao_bncc", "title": "Implementação da BNCC"},
+                {"id": "group-2", "name": "destaques", "title": "Destaques"},
+            ],
             "resources": [
                 {"id": "res-report", "name": "Relatório", "url": "report.pdf"},
                 {"id": "res-old", "name": "Old", "url": "https://example.org/old.pdf"},
@@ -223,8 +228,9 @@ def test_update_research(research: Research) -> None:
     # The organization and, since `private` was not passed, the visibility are kept.
     assert sent["owner_org"] == "other-org"
     assert sent["private"] is True
-    # The current resources are sent back, or `package_update` would delete them.
+    # The current resources and groups are sent back, or `package_update` would remove them.
     assert [r["id"] for r in sent["resources"]] == ["res-report", "res-old"]
+    assert sent["groups"] == [{"name": "implementacao_bncc"}, {"name": "destaques"}]
     # "Relatório" exists: the file replaces it. "Documento" is new.
     upload = fake.calls[4][1]
     assert b'name="id"\r\n\r\nres-report' in upload

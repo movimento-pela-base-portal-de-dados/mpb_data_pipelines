@@ -47,14 +47,19 @@ class ResearchNotFoundError(Exception):
 
 
 class ResourceUploadError(Exception):
-    """The dataset was written, but a resource failed. Fix it in CKAN or send it again."""
+    """The dataset was written, but a resource failed.
+
+    The dataset exists now, so `create_research` would raise `ResearchAlreadyExistsError`:
+    send the resources with `update_research` and the same `Research`.
+    """
 
     def __init__(self, name: str, resource: str, cause: Exception, action: str = "created"):
         self.name = name
         self.resource = resource
         self.action = action
         super().__init__(
-            f"research {name!r} was {action}, but resource {resource!r} failed: {cause}"
+            f"research {name!r} was {action}, but resource {resource!r} failed: {cause}. "
+            "Call `update_research` with the same research to send its resources again."
         )
 
 
@@ -175,9 +180,9 @@ class CKAN_MPB:
 
         The dataset is found by `research.name`; raises `ResearchNotFoundError` if it does not
         exist. Every metadata field takes the value in `research`, so a field left empty is
-        cleared in CKAN. Two exceptions keep the value in CKAN: the organization, and `private`
-        when it was not passed to `Research` (so a private dataset never turns public by
-        omission).
+        cleared in CKAN. Some values are kept as they are in CKAN: the organization, the groups
+        (categories) and `private` when it was not passed to `Research` (so a private dataset
+        never turns public by omission).
 
         To change a few fields, read the dataset with `get_research`, change them and pass it here.
 
@@ -194,8 +199,11 @@ class CKAN_MPB:
             **research.to_ckan(),
             "id": current["id"],
             "owner_org": current["owner_org"],
-            # `package_update` deletes the resources it does not receive.
+            # `package_update` deletes the resources it does not receive. Without `groups`, it
+            # also removes the dataset from every group the token user can read (all of them
+            # for a sysadmin); the `tema` groups come back from mpb-ckan, other groups do not.
             "resources": current["resources"],
+            "groups": [{"name": group["name"]} for group in current.get("groups", [])],
         }
         if "private" not in research.model_fields_set:
             dataset["private"] = current["private"]

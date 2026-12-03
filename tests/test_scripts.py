@@ -3,8 +3,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts import validate
+from scripts import publish, validate
 from tests.constants import EXAMPLE_FILE, SCHEMA_FILE
+from tests.test_client import FakeCKAN, client
 
 
 def test_validate_example(capsys: pytest.CaptureFixture[str]) -> None:
@@ -42,3 +43,19 @@ def test_files_are_relative_to_the_input_file(
 
     validate.main([str(file), "--schema", str(SCHEMA_FILE)])
     assert "1 valid, 0 invalid" in capsys.readouterr().out
+
+
+def test_publish_explains_a_failed_resource(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeCKAN()
+    fake.fail_resource = True
+    monkeypatch.setattr(publish, "CKAN_MPB", lambda: client(fake))
+
+    with pytest.raises(SystemExit) as exc:
+        publish.main([str(EXAMPLE_FILE)])
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert "example-research: ERROR research 'example-research' was created" in captured.err
+    assert "update_research" in captured.err
+    assert "0 created, 1 failed" in captured.out

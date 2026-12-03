@@ -31,6 +31,7 @@ from ckan_mpb import (
 )
 
 from .common import build_research, label, print_errors, read_entries
+from .constants import RESOURCE_RETRY_HINT
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -73,9 +74,12 @@ def main(argv: list[str] | None = None) -> None:
                 print(
                     f"{label(i, entries[i - 1])}: created ({len(created['resources'])} resources)"
                 )
+            except ResourceUploadError as exc:
+                failures += 1
+                print(f"{label(i, entries[i - 1])}: ERROR {exc}", file=sys.stderr)
+                print(RESOURCE_RETRY_HINT, file=sys.stderr)
             except (
                 ResearchAlreadyExistsError,
-                ResourceUploadError,
                 ConfigurationError,
                 CKANAPIError,
                 httpx.HTTPError,
