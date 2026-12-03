@@ -1,6 +1,6 @@
 # ADR 0001: Prefect self-hosted na EC2 com work pool Docker
 
-- Status: aceita
+- Status: substituída pela [ADR 0003](0003-scripts-manuais-no-lugar-do-prefect.md)
 - Data: 2026-10-19
 
 ## Contexto
