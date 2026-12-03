@@ -10,6 +10,8 @@ A aplicação CKAN possui ciclo de vida independente. Este repositório não dev
 - `src/ckan_mpb`: biblioteca para publicar pesquisas no CKAN (modelo `Research`, enums do schema
   e cliente `CKAN_MPB`).
 - `src/scripts`: scripts executados manualmente (`validate` e `publish`).
+- `src/scripts/pesquisas`: extração, limpeza e publicação das pesquisas da planilha (veja o
+  `README.md` da pasta).
 - `examples`: arquivos de entrada de exemplo.
 - `tests`: testes automatizados.
 - `docs`: contratos e decisões técnicas.
