@@ -44,6 +44,14 @@ def _format_errors(exc: ValidationError) -> list[str]:
     ]
 
 
+def validate_entry(entry: dict[str, Any], base_dir: Path) -> tuple[Research | None, list[str]]:
+    """The `Research` of an entry, or `None` and its errors. `files` are relative to `base_dir`."""
+    try:
+        return Research.model_validate(_resolve_files(entry, base_dir)), []
+    except ValidationError as exc:
+        return None, _format_errors(exc)
+
+
 def build_research(
     entries: list[dict[str, Any]], base_dir: Path
 ) -> tuple[list[Research], dict[int, list[str]]]:
@@ -51,10 +59,11 @@ def build_research(
     research: list[Research] = []
     errors: dict[int, list[str]] = {}
     for i, entry in enumerate(entries, start=1):
-        try:
-            research.append(Research.model_validate(_resolve_files(entry, base_dir)))
-        except ValidationError as exc:
-            errors[i] = _format_errors(exc)
+        item, problems = validate_entry(entry, base_dir)
+        if item is None:
+            errors[i] = problems
+        else:
+            research.append(item)
     return research, errors
 
 

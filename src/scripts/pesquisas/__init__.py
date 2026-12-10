@@ -1,1 +1,1 @@
-"""Scripts que extraem, limpam e publicam no CKAN as pesquisas da planilha."""
+"""Converte a planilha de pesquisas em YAML e publica no CKAN (`python -m scripts.pesquisas`)."""

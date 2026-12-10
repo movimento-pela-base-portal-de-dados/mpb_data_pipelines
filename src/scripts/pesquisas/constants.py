@@ -1,30 +1,20 @@
-"""Constantes dos scripts de extração, limpeza e publicação das pesquisas."""
+"""Constantes de `planilha_para_yaml.py` e `download.py`."""
 
 from pathlib import Path
+
+from ckan_mpb import DocumentType, EducationStage, ThematicGroup
 
 # --------------------------------------------------------------------------------------------
 # Arquivos
 # --------------------------------------------------------------------------------------------
 
-DEFAULT_PLANILHA = Path("input/teste_organização_observatório (5).xlsx")
-# Diretório de saída: recebe o CSV, o JSON e os arquivos baixados. O `caminho_arquivo` de cada
-# recurso é relativo a este diretório.
+DEFAULT_PLANILHA = Path("input/teste_organização_observatório_2022.xlsx")
+# Diretório de saída: recebe o YAML e os arquivos baixados. Os `path` de `files` no YAML são
+# relativos a este diretório.
 DEFAULT_SAIDA_DIR = Path("output")
-CSV_NOME = "pesquisas.csv"  # gerado por `extrair_pesquisas.py`, lido por `clean.py`
-JSON_NOME = "pesquisas.json"  # gerado por `clean.py`, lido por `publicar_ckan.py`
+YAML_NOME = "pesquisas.yaml"  # entrada de `scripts.validate` e `scripts.publish`
+YAML_LARGURA = 100  # largura das linhas do YAML, como no Ruff
 ARQUIVOS_SUBDIR = "arquivos"
-# `utf-8-sig` (com BOM) para o Excel abrir o CSV com acentos corretos.
-CSV_ENCODING = "utf-8-sig"
-CSV_SEPARADOR_LISTA = " | "
-# Colunas do CSV além das colunas da planilha.
-CSV_COLUNA_ABA = "aba"
-CSV_COLUNA_LINHA = "linha"
-# Colunas de recurso: `recurso.<tipo_documento>.<campo>`.
-CSV_PREFIXO_RECURSO = "recurso."
-CSV_CAMPO_STATUS = "status"
-CSV_CAMPO_CAMINHO_ARQUIVO = "caminho_arquivo"
-CSV_CAMPO_LINKS = "links"
-CSV_CAMPOS_RECURSO = (CSV_CAMPO_LINKS, CSV_CAMPO_STATUS, CSV_CAMPO_CAMINHO_ARQUIVO, "erro")
 
 # --------------------------------------------------------------------------------------------
 # Planilha
@@ -32,7 +22,7 @@ CSV_CAMPOS_RECURSO = (CSV_CAMPO_LINKS, CSV_CAMPO_STATUS, CSV_CAMPO_CAMINHO_ARQUI
 
 # Abas lidas, uma por período. A aba `Metadados` (consolidado) é ignorada. Todas precisam ter o
 # mesmo cabeçalho.
-ABAS = ("2023", "2024", "2025-2026")
+ABAS = ("2022", "2023", "2024", "2025-2026")
 LINHA_CABECALHO = 1
 
 # Cabeçalhos das colunas, sem os espaços nas pontas (`Título da Pesquisa ` tem um no fim).
@@ -60,22 +50,16 @@ COL_SUMARIO = "Sumário"
 COL_FICHA_SITE = "Ficha site"
 COL_OBS = "OBS"
 
-# `tipo_documento` dos recursos (campo de recurso no schema).
-TIPO_DOC_DOCUMENTO = "documento"
-TIPO_DOC_RELATORIO = "relatorio"
-TIPO_DOC_SUMARIO = "sumario_executivo"
-TIPO_DOC_FICHA_SITE = "ficha_site"
-
-# Colunas com o link de um recurso: cabeçalho -> `tipo_documento`.
+# Colunas com o link de um recurso: cabeçalho -> `tipo_documento` do recurso.
 COLUNAS_LINK = {
-    COL_LINK: TIPO_DOC_DOCUMENTO,
-    COL_RELATORIO: TIPO_DOC_RELATORIO,
-    COL_SUMARIO: TIPO_DOC_SUMARIO,
-    COL_FICHA_SITE: TIPO_DOC_FICHA_SITE,
+    COL_LINK: DocumentType.DOCUMENTO,
+    COL_RELATORIO: DocumentType.RELATORIO,
+    COL_SUMARIO: DocumentType.SUMARIO_EXECUTIVO,
+    COL_FICHA_SITE: DocumentType.FICHA_SITE,
 }
 
 # --------------------------------------------------------------------------------------------
-# Limpeza (`clean.py`)
+# Limpeza
 # --------------------------------------------------------------------------------------------
 
 # Valores que a planilha usa para "sem valor": VLOOKUP com célula de origem vazia (0), erros de
@@ -191,66 +175,32 @@ SLUG_MAX_LEN = 90
 # --------------------------------------------------------------------------------------------
 # Schema `pesquisa` do CKAN
 # --------------------------------------------------------------------------------------------
-# Schema: mpb_ckan/src/ckanext-mpb/ckanext/mpb/schemas/pesquisa.yaml. Todas as colunas são
-# enviadas; o CKAN decide o que é público ou privado (`mpb_private`).
+# As opções de cada campo são os enums do `ckan_mpb` (`ThematicGroup`, `Lever`...), e o modelo
+# `Research` valida cada pesquisa. Aqui ficam só os textos da planilha que não são as opções.
 
-DATASET_TYPE = "pesquisa"
-
-OPCOES_TEMA = (
-    "conteudos_competencias",
-    "implementacao_bncc",
-    "revisao_politica_curricular",
-    "politicas_educacionais",
-    "ensino_aprendizagem",
-)
 # Os rótulos do schema, que são os textos da planilha.
 APELIDOS_TEMA = {
-    "Conteúdos e competências": ("conteudos_competencias",),
-    "Implementação da BNCC": ("implementacao_bncc",),
-    "Revisão de política curricular": ("revisao_politica_curricular",),
-    "Políticas Educacionais": ("politicas_educacionais",),
-    "Ensino e Aprendizagem": ("ensino_aprendizagem",),
+    "Conteúdos e competências": (ThematicGroup.CONTEUDOS_COMPETENCIAS,),
+    "Implementação da BNCC": (ThematicGroup.IMPLEMENTACAO_BNCC,),
+    "Revisão de política curricular": (ThematicGroup.REVISAO_POLITICA_CURRICULAR,),
+    "Políticas Educacionais": (ThematicGroup.POLITICAS_EDUCACIONAIS,),
+    "Ensino e Aprendizagem": (ThematicGroup.ENSINO_APRENDIZAGEM,),
 }
-
-# Os textos da planilha (`Formação docente`, `Currículo`...) já são os valores sem acento.
-OPCOES_ALAVANCA = ("todas", "avaliacao", "curriculo", "formacao_docente")
-
-OPCOES_ETAPA = ("educacao_infantil", "ensino_fundamental", "ensino_medio")
+# Os textos de alavanca (`Formação docente`, `Currículo`...), tipo de estudo, observatório e
+# recorte já são as opções, sem acento.
 APELIDOS_ETAPA = {
-    "Todas": OPCOES_ETAPA,
+    "Todas": tuple(EducationStage),
 }
 
-OPCOES_TIPO_ESTUDO = (
-    "analise",
-    "artigo",
-    "benchmarking",
-    "boa_pratica",
-    "curso",
-    "estudo_de_caso",
-    "guia",
-    "pesquisa",
-    "recomendacoes",
-    "traducao",
-)
-
-OPCOES_OBSERVATORIO = ("sim", "nao", "site_mpb")
-
-OPCOES_RECORTE = ("brasil", "estadual", "municipal")
-
-# Campos que o schema exige em todo conjunto de dados (`owner_org` vem do `publicar_ckan.py`).
-CAMPOS_OBRIGATORIOS = ("title", "tag_string")
-
-# O CKAN só aceita letras, números, espaço, `-`, `_` e `.` nas tags, com 2 a 100 caracteres.
+# Caracteres que o CKAN não aceita nas tags (`ckan_mpb.constants.TAG_PATTERN`): trocados por
+# espaço antes da validação.
 RE_TAG_CARACTERES_INVALIDOS = r"[^\w \-.]"
-TAG_MIN_LEN = 2
-TAG_MAX_LEN = 100
-SEPARADOR_TAG_STRING = ","
 
 # --------------------------------------------------------------------------------------------
 # Download
 # --------------------------------------------------------------------------------------------
 
-# Status do download (campo `status` de cada recurso).
+# Status do download de cada recurso. `pulado`: `--sem-download` sem arquivo já baixado.
 DOWNLOAD_OK = "baixado"
 DOWNLOAD_SEM_LINK = "sem_link"
 DOWNLOAD_REQUER_AUTENTICACAO = "requer_autenticacao"
@@ -275,7 +225,7 @@ ENV_SHAREPOINT_USUARIO = "SHAREPOINT_USER"
 ENV_SHAREPOINT_SENHA = "SHAREPOINT_PASSWORD"
 # Página aberta para disparar o login da Microsoft.
 SHAREPOINT_SITE_URL = "https://movimentopelabase.sharepoint.com/sites/PortalMovimentopelaBase"
-# Cookies da sessão logada, reaproveitados entre execuções para não repetir o login (e o MFA).
+# Cookies da sessão logada, reaproveitados entre execuções para não repetir o login.
 # Contém credenciais de sessão: não versionar.
 SHAREPOINT_ESTADO = Path(".sharepoint_state.json")
 SHAREPOINT_ESTADO_PERMISSAO = 0o600
@@ -293,7 +243,7 @@ SELETOR_SENHA = "input[type=password]"
 SELETOR_ENVIAR = "input[type=submit], button[type=submit]"
 # "Continuar conectado?" depois da senha.
 SELETOR_MANTER_CONECTADO = "#KmsiCheckboxField, [data-testid=kmsiVideo]"
-# Tempo para concluir o login, incluindo o MFA feito à mão com `--sharepoint-visivel`.
+# Tempo para concluir o login (redirecionamentos da Microsoft até o SharePoint).
 SHAREPOINT_LOGIN_TIMEOUT_SECONDS = 300
 SHAREPOINT_LOGIN_INTERVALO_MS = 1000
 SHAREPOINT_PASSO_TIMEOUT_MS = 30_000
@@ -321,15 +271,9 @@ EXTENSOES_ACEITAS = {
 NOME_ARQUIVO_PADRAO = "arquivo"
 
 # --------------------------------------------------------------------------------------------
-# CKAN
+# Ambiente
 # --------------------------------------------------------------------------------------------
 
-# Arquivo com as variáveis abaixo (não versionado). Variáveis já definidas no ambiente têm
-# precedência sobre o arquivo.
+# Arquivo com as variáveis do SharePoint (não versionado). Variáveis já definidas no
+# ambiente têm precedência sobre o arquivo.
 ENV_ARQUIVO = Path(".env")
-ENV_CKAN_URL = "CKAN_URL"
-ENV_CKAN_API_KEY = "CKAN_API_KEY"
-ENV_CKAN_OWNER_ORG = "CKAN_OWNER_ORG"
-CKAN_API_PATH = "/api/3/action/"
-CKAN_TIMEOUT_SECONDS = 120.0
-CKAN_NOT_FOUND_ERROR = "Not Found Error"
