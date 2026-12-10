@@ -10,6 +10,8 @@ A aplicação CKAN possui ciclo de vida independente. Este repositório não dev
 - `src/ckan_mpb`: biblioteca para publicar pesquisas no CKAN (modelo `Research`, enums do schema
   e cliente `CKAN_MPB`).
 - `src/scripts`: scripts executados manualmente (`validate` e `publish`).
+- `src/scripts/pesquisas`: converte a planilha de pesquisas em um YAML e publica no CKAN
+  (`python -m scripts.pesquisas`; veja a seção 6 de "Enviar uma pesquisa para o CKAN").
 - `examples`: arquivos de entrada de exemplo.
 - `tests`: testes automatizados.
 - `docs`: contratos e decisões técnicas.
@@ -201,7 +203,48 @@ uv run python -m scripts.publish examples/research.yaml
 Sem acesso ao CKAN, `scripts.validate --schema <pesquisa.yaml do mpb-ckan>` valida contra o
 arquivo do schema.
 
-### 6. Erros comuns
+### 6. Publicar as pesquisas da planilha do observatório
+
+Um comando lê a planilha, gera o YAML e roda o `validate` e o `publish`:
+
+```bash
+uv run playwright install chromium   # uma vez, para baixar os arquivos do SharePoint
+
+# Mostra o que seria enviado, sem publicar.
+uv run python -m scripts.pesquisas --dry-run
+
+# Publica.
+uv run python -m scripts.pesquisas
+```
+
+Os passos, em ordem (se um falha, os seguintes não rodam):
+
+1. `scripts.pesquisas.planilha_para_yaml`: lê as abas `2022`, `2023`, `2024` e `2025-2026` da
+   planilha, baixa os arquivos de cada pesquisa para `output/arquivos/`, limpa os valores e grava
+   `output/pesquisas.yaml`. Cada pesquisa vem depois de um comentário com a aba e a linha de
+   origem e os avisos da limpeza. As pesquisas inválidas ficam comentadas, com os erros.
+2. `scripts.validate output/pesquisas.yaml`.
+3. `scripts.publish output/pesquisas.yaml`.
+
+| Opção | Efeito |
+|---|---|
+| `--planilha PATH` | Planilha lida. Padrão: `input/teste_organização_observatório_2022.xlsx`. |
+| `--saida-dir DIR` | Onde ficam o YAML e os arquivos baixados. Padrão: `output/`. |
+| `--sem-download` | Não baixa os arquivos: usa os que uma execução anterior deixou em `--saida-dir`. |
+| `--dry-run` | Passado ao `publish`: valida e mostra o que seria enviado, sem publicar. |
+
+Além das variáveis do CKAN (seção 1), o `.env` precisa de `SHAREPOINT_USER` e
+`SHAREPOINT_PASSWORD` para baixar os arquivos do SharePoint. O login é feito sem janela do
+navegador, então a conta não pode exigir MFA. A sessão fica em `.sharepoint_state.json` (não
+versionado) e é reaproveitada nas próximas execuções.
+
+O `publish` só cria pesquisas. Por isso, depois da primeira publicação, as pesquisas que já
+existem no CKAN aparecem como erro, e o comando termina com código 1 mesmo quando as novas foram
+criadas. Para mudar uma pesquisa que já foi publicada, use `update_research` (seção 3).
+
+As regras de limpeza e os detalhes de cada passo estão em `src/scripts/pesquisas/README.md`.
+
+### 7. Erros comuns
 
 | Erro | Causa | O que fazer |
 |---|---|---|
