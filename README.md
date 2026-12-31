@@ -9,7 +9,13 @@ A aplicação CKAN possui ciclo de vida independente. Este repositório não dev
 ## Estrutura
 - `src/ckan_mpb`: biblioteca para publicar pesquisas no CKAN (modelo `Research`, enums do schema
   e cliente `CKAN_MPB`).
-- `src/scripts`: scripts executados manualmente (`validate` e `publish`).
+- `src/scripts`: scripts executados manualmente (veja as seções 5 e 6 de "Enviar uma pesquisa
+  para o CKAN"):
+  - `scripts.extractor`: lê a planilha de pesquisas e grava um YAML no formato de
+    `examples/research.yaml` (o download dos arquivos fica em `scripts/download.py`);
+  - `scripts.validate`: valida um YAML de pesquisas e compara o modelo com o schema do CKAN;
+  - `scripts.publish`: publica no CKAN as pesquisas de um YAML;
+  - `python -m scripts`: roda os três em sequência.
 - `examples`: arquivos de entrada de exemplo.
 - `tests`: testes automatizados.
 - `docs`: contratos e decisões técnicas.
@@ -77,7 +83,7 @@ from ckan_mpb import (
 research = Research(
     name="minha-pesquisa",  # slug da URL (/pesquisa/minha-pesquisa): minúsculas, números, - e _
     title="Minha pesquisa",  # obrigatório
-    keywords=["BNCC", "currículo"],  # obrigatório: ao menos uma tag
+    keywords=["BNCC", "currículo"],  # opcional
     # Campos de escolha usam enums, com as opções do schema do CKAN.
     thematic_group=ThematicGroup.IMPLEMENTACAO_BNCC,
     education_stages=[EducationStage.ENSINO_FUNDAMENTAL, EducationStage.ENSINO_MEDIO],
@@ -155,9 +161,9 @@ removê-la definitivamente (**Admin → Lixeira**).
 |---|---|---|---|
 | `name` | `name` (URL) | texto (slug) | sim |
 | `title` | `title` | texto | sim |
-| `keywords` | `tag_string` | lista de textos | sim |
+| `keywords` | `tag_string` | lista de textos | |
 | `thematic_group` | `tema` | `ThematicGroup` | |
-| `lever` | `alavanca` | `Lever` | |
+| `levers` | `alavanca` | lista de `Lever` | |
 | `education_stages` | `etapa` | lista de `EducationStage` | |
 | `study_type` | `tipo_estudo` | `StudyType` | |
 | `year` | `ano` | número inteiro | |
@@ -201,7 +207,79 @@ uv run python -m scripts.publish examples/research.yaml
 Sem acesso ao CKAN, `scripts.validate --schema <pesquisa.yaml do mpb-ckan>` valida contra o
 arquivo do schema.
 
-### 6. Erros comuns
+### 6. Publicar as pesquisas da planilha do observatório
+
+Um comando roda os três scripts em sequência: `scripts.extractor` (planilha -> YAML),
+`scripts.validate` e `scripts.publish`. Se um passo falha, os seguintes não rodam.
+
+```bash
+uv run playwright install chromium   # uma vez, para baixar os arquivos do SharePoint
+```
+
+```bash
+# Mostra o que seria enviado, sem publicar.
+uv run python -m scripts --dry-run
+
+# Publica.
+uv run python -m scripts
+```
+
+Os passos também podem rodar separados:
+
+```bash
+uv run python -m scripts.extractor [--planilha input/input.xlsx] [--sem-download]
+uv run python -m scripts.validate output/pesquisas.yaml [--schema tests/fixtures/pesquisa.yaml]
+uv run python -m scripts.publish output/pesquisas.yaml [--dry-run]
+```
+
+| Opção | Efeito |
+|---|---|
+| `--planilha PATH` | Planilha lida. Padrão: `input/input.xlsx`. |
+| `--saida-dir DIR` | Onde ficam o YAML e os arquivos baixados. Padrão: `output/`. |
+| `--sem-download` | Não baixa os arquivos: usa os que uma execução anterior deixou em `--saida-dir`. |
+| `--dry-run` | Só em `python -m scripts`; passado ao `publish`: valida e mostra o que seria enviado, sem publicar. |
+
+O `scripts.extractor`:
+
+1. lê as abas de `ABAS` em `src/scripts/constants.py`, uma por período (ignora a `Metadados`);
+2. baixa os arquivos das colunas de link para `output/arquivos/<aba>/<linha>/<tipo>/`. Os links
+   do SharePoint são baixados com o Playwright, logado com a conta do `.env`. Quando o
+   `Link acesso` não é um arquivo (uma página, um vídeo do YouTube), ele vai como link externo
+   (`links` no YAML); nas outras colunas de link, o recurso só é publicado com o arquivo;
+3. limpa e normaliza as colunas (erros de digitação, marcadores de vazio, caixa alta,
+   separadores) e converte as opções (tema, alavanca, etapa...) para os enums do `ckan_mpb`;
+4. valida cada pesquisa com o modelo `Research` e grava `output/pesquisas.yaml`.
+
+No YAML, um comentário antes de cada pesquisa diz de que aba e linha ela veio e lista os avisos
+da limpeza (o que não coube no schema). Uma pesquisa inválida fica comentada, com os erros, porque
+o `publish` não envia nada se alguma entrada do arquivo for inválida. Para corrigir, altere a
+planilha e gere o YAML de novo.
+
+Regras da planilha:
+
+- Toda pesquisa vai com `private: true`, sem exceção: no CKAN, só membros da organização a veem.
+- `Não publicar` em `Palavras chave`: não vira tag; se a célula só tiver isso, a pesquisa vai sem
+  palavras-chave.
+- `Não divulgar` em `Formato do arquivo` ou nas colunas de link: o arquivo é publicado mesmo assim;
+  a marca fica como aviso no YAML.
+- Alavanca: `Todas` ou `Todos` viram todas as alavancas (Avaliação, Currículo, Formação Docente e
+  Material Didático).
+- Etapa de ensino: `Todas` ou `Todos` viram Educação Infantil, Ensino Fundamental e Ensino Médio.
+  EJA e Ensino Superior são opções à parte e só entram quando escritas na célula.
+
+`src/scripts/constants.py` tem as regras de limpeza (`CORRECOES`, `SINONIMOS`, `SIGLAS`, apelidos
+das opções) e as configurações do download.
+
+Além das variáveis do CKAN (seção 1), o `.env` precisa de `SHAREPOINT_USER` e
+`SHAREPOINT_PASSWORD` para baixar os arquivos do SharePoint; variáveis definidas no ambiente têm
+precedência. O login é feito sem janela do navegador, então a conta não pode exigir MFA. A sessão
+fica em `.sharepoint_state.json` (não versionado) e é reaproveitada nas próximas execuções.
+
+O `publish` só cria pesquisas. Por isso, depois da primeira publicação, as pesquisas que já
+existem no CKAN aparecem como erro, e o comando termina com código 1 mesmo quando as novas foram
+criadas. Para mudar uma pesquisa que já foi publicada, use `update_research` (seção 3).
+
+### 7. Erros comuns
 
 | Erro | Causa | O que fazer |
 |---|---|---|

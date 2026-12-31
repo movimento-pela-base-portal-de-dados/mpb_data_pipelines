@@ -42,10 +42,10 @@ class ThematicGroup(StrEnum):
 class Lever(StrEnum):
     """`alavanca` (Alavanca)."""
 
-    TODAS = "todas"
     AVALIACAO = "avaliacao"
     CURRICULO = "curriculo"
     FORMACAO_DOCENTE = "formacao_docente"
+    MATERIAL_DIDATICO = "material_didatico"
 
 
 class EducationStage(StrEnum):
@@ -54,6 +54,8 @@ class EducationStage(StrEnum):
     EDUCACAO_INFANTIL = "educacao_infantil"
     ENSINO_FUNDAMENTAL = "ensino_fundamental"
     ENSINO_MEDIO = "ensino_medio"
+    EJA = "eja"
+    ENSINO_SUPERIOR = "ensino_superior"
 
 
 class StudyType(StrEnum):
@@ -191,9 +193,9 @@ class Research(_Model):
 
     name: str = Field(pattern=NAME_PATTERN, serialization_alias="name")
     title: Text = Field(serialization_alias="title")
-    keywords: list[Tag] = Field(min_length=1, serialization_alias="tag_string")
+    keywords: list[Tag] = Field([], serialization_alias="tag_string")
     thematic_group: ThematicGroup | None = Field(None, serialization_alias="tema")
-    lever: Lever | None = Field(None, serialization_alias="alavanca")
+    levers: list[Lever] = Field([], serialization_alias="alavanca")
     education_stages: list[EducationStage] = Field([], serialization_alias="etapa")
     study_type: StudyType | None = Field(None, serialization_alias="tipo_estudo")
     year: int | None = Field(None, serialization_alias="ano")
@@ -214,6 +216,7 @@ class Research(_Model):
 
     @field_validator(
         "keywords",
+        "levers",
         "education_stages",
         "audience",
         "topics",
@@ -254,5 +257,6 @@ class Research(_Model):
             mode="json", by_alias=True, exclude_none=True, exclude={"files", "links"}
         )
         dataset = {key: value for key, value in dataset.items() if value != []}
-        dataset["tag_string"] = TAG_SEPARATOR.join(self.keywords)
+        if self.keywords:
+            dataset["tag_string"] = TAG_SEPARATOR.join(self.keywords)
         return {"type": RESEARCH_DATASET_TYPE, **dataset}
