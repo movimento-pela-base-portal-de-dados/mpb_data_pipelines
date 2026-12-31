@@ -16,6 +16,8 @@ A aplicação CKAN possui ciclo de vida independente. Este repositório não dev
   - `scripts.validate`: valida um YAML de pesquisas e compara o modelo com o schema do CKAN;
   - `scripts.publish`: publica no CKAN as pesquisas de um YAML;
   - `python -m scripts`: roda os três em sequência.
+- `src/chatgpt`: gera o plugin do ChatGPT (ZIP) com as pesquisas do CKAN
+  (`python -m chatgpt`; veja "Plugin do ChatGPT").
 - `examples`: arquivos de entrada de exemplo.
 - `tests`: testes automatizados.
 - `docs`: contratos e decisões técnicas.
@@ -290,6 +292,96 @@ criadas. Para mudar uma pesquisa que já foi publicada, use `update_research` (s
 | `ResourceUploadError` | A pesquisa foi criada ou atualizada, mas o envio de um recurso falhou. | Rode `update_research` de novo: o recurso com o mesmo nome é substituído. |
 | `ConfigurationError` | Falta `CKAN_URL` ou `CKAN_OWNER_ORG`. | Preencha o `.env`. |
 | `CKANAPIError` | O CKAN recusou a ação, por exemplo por token inválido ou sem permissão. | Confira o token e se o usuário é membro da organização. |
+
+## Plugin do ChatGPT
+
+`python -m chatgpt` lê as pesquisas do CKAN (privadas incluídas), baixa os arquivos enviados a
+elas e gera um ZIP no formato de plugin do ChatGPT, com uma skill que responde perguntas sobre as
+pesquisas. Não há servidor MCP: o plugin é um retrato do CKAN no momento em que o ZIP foi gerado.
+
+```bash
+uv run python -m chatgpt [--output-dir output/chatgpt] [--version 2026.1230.1400]
+```
+
+Usa `CKAN_URL` e `CKAN_API_KEY` do `.env`. O token precisa ler as pesquisas privadas; ele só é
+enviado ao host do `CKAN_URL` e não vai para o ZIP.
+
+Saída, em `output/chatgpt/`:
+
+| Caminho | Conteúdo |
+|---|---|
+| `mpb-pesquisas-<versão>.zip` | O plugin, para enviar ao ChatGPT. |
+| `plugin/` | O conteúdo do ZIP, refeito a cada execução. |
+| `cache/` | Arquivos baixados. São reaproveitados enquanto o recurso não muda no CKAN (`last_modified`). |
+| `state.json` | De que versão do CKAN o ZIP foi gerado; usado pelo `check`. |
+
+Conteúdo do plugin:
+
+```text
+plugin.json                                                  manifesto (nome, versão, descrição)
+skills/pesquisas/SKILL.md                                    instruções da skill
+skills/pesquisas/references/catalogo.md                      índice por grupo temático
+skills/pesquisas/references/catalogo.json                    todas as pesquisas, com os metadados
+skills/pesquisas/references/pesquisas/<name>/README.md       metadados, resumo, arquivos e links
+skills/pesquisas/references/pesquisas/<name>/arquivos/       arquivos enviados ao CKAN
+```
+
+- Os valores das opções aparecem pelo rótulo do schema (`Implementação da BNCC`, não
+  `implementacao_bncc`), lido do CKAN a cada execução.
+- Um arquivo com o mesmo conteúdo em mais de uma pesquisa é copiado uma vez; o `README.md` das
+  outras aponta para essa cópia.
+- Links externos (página, YouTube) e arquivos que não puderam ser baixados entram só como link.
+- O texto da skill fica em `src/chatgpt/templates/SKILL.md`; as constantes (nome do plugin,
+  limites) em `src/chatgpt/constants.py`.
+
+Para atualizar o plugin no ChatGPT: **Plugins** → detalhes do plugin → **Upload new version** e
+envie o ZIP. O ChatGPT recusa uma versão com o mesmo `version` ou com outro `name`; por isso a
+versão padrão é `AAAA.MMDD.HHMM` (data e hora da geração) e o nome é sempre `mpb-pesquisas`.
+
+Limites verificados antes de gerar o ZIP: até 780 MB compactado (o limite da tela de envio do
+ChatGPT; o diretório público de plugins aceita só 100 MB), até 100 MiB por arquivo, até 5.000
+arquivos e até 20 níveis de pasta. Se algum for ultrapassado, o comando termina com erro.
+
+Quem tem o plugin vê tudo o que está nele: todas as pesquisas, inclusive as privadas e os campos
+que o portal esconde do público (como `Público` e `Tópico`), e todos os arquivos.
+
+### Verificar se o CKAN mudou
+
+```bash
+uv run python -m chatgpt check [--output-dir output/chatgpt] [--no-names]
+```
+
+Compara o CKAN com o `state.json` da última geração, sem baixar arquivos, e diz quantas pesquisas
+são novas, foram editadas ou removidas. Uma pesquisa conta como editada quando o seu
+`metadata_modified` muda, o que também acontece quando um arquivo dela é trocado. Uma mudança no
+código de `src/chatgpt` ou no `SKILL.md` também pede um ZIP novo. O CKAN não tem um hash do
+catálogo nem dos arquivos (o campo `hash` dos recursos fica vazio), por isso a comparação usa as
+datas.
+
+O `state.json` guarda os nomes das pesquisas como hash (SHA-256), para não revelar pesquisas
+privadas se ficar num lugar público. Por isso o `check` diz o nome das pesquisas novas e editadas,
+mas só a quantidade das removidas.
+
+### Agendamento (GitHub Actions)
+
+`.github/workflows/chatgpt-plugin.yml` roda todo dia às 10h UTC (7h em Brasília) e também pode
+ser disparado à mão (**Actions** → **ChatGPT plugin** → **Run workflow**, com a opção de gerar
+mesmo sem mudanças):
+
+1. restaura o `state.json` da última geração, guardado no cache do Actions;
+2. roda o `check`;
+3. se algo mudou, gera o ZIP;
+4. avisa no Slack, se o secret `SLACK_WEBHOOK_URL` existir;
+5. guarda o novo `state.json` no cache.
+
+Secrets do repositório: `CKAN_URL`, `CKAN_API_KEY` (de preferência de um usuário só com papel de
+membro na organização: lê as pesquisas privadas, mas não edita) e, opcional, `SLACK_WEBHOOK_URL`.
+
+Este repositório é público, e os logs do Actions também. Por isso o workflow não mostra nomes de
+pesquisas: o `check` roda com `--no-names` e o log da geração não é exibido. Pela mesma razão, o
+ZIP ainda não é publicado: Releases e artefatos de um repositório público são públicos. O destino
+do ZIP (um repositório privado, um bucket privado) ainda está por definir; até lá, o aviso no
+Slack indica que é preciso gerar o plugin localmente e enviá-lo ao ChatGPT.
 
 ## Preparação de engenharia
 

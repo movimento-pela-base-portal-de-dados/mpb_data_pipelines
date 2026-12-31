@@ -1,0 +1,101 @@
+name: ChatGPT plugin
+
+# Checks CKAN every day and builds a new plugin ZIP only when a research was created, edited
+# or deleted, or when the generator (src/chatgpt) changed. See "Plugin do ChatGPT" in README.md.
+#
+# This repository is public, so its logs are public too: no step may print research names
+# (the research is private). `check --no-names` prints only counts, the build log is not shown,
+# and the state kept in the Actions cache stores the names hashed.
+
+on:
+  schedule:
+    - cron: "0 10 * * *" # every day at 10:00 UTC (07:00 in Brasília)
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even if CKAN did not change
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chatgpt-plugin
+  cancel-in-progress: false
+
+env:
+  OUTPUT_DIR: output/chatgpt
+
+jobs:
+  plugin:
+    name: Check CKAN and build the plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CKAN_URL: ${{ secrets.CKAN_URL }}
+      CKAN_API_KEY: ${{ secrets.CKAN_API_KEY }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked --no-dev
+
+      # State of the last build. Each save gets a new key; the prefix restores the newest one.
+      - name: Restore the state of the last build
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.OUTPUT_DIR }}/state.json
+          key: chatgpt-state-${{ github.run_id }}
+          restore-keys: chatgpt-state-
+
+      - name: Check CKAN for changes
+        id: check
+        run: uv run python -m chatgpt check --output-dir "$OUTPUT_DIR" --no-names
+
+      - name: Build the plugin
+        id: build
+        if: steps.check.outputs.changed == 'true' || inputs.force
+        run: |
+          # The full log lists research and file names, so only its last line is shown.
+          if ! uv run python -m chatgpt --output-dir "$OUTPUT_DIR" > build.log 2>&1; then
+            echo "::error::the build failed; its log is not shown because it names private research"
+            exit 1
+          fi
+          tail -n 1 build.log | sed "s|$OUTPUT_DIR/||"
+
+      # TODO: publish the ZIP. Releases and artifacts of this public repository are public, so
+      # the destination (private repository, private bucket...) is still to be decided.
+
+      - name: Notify Slack
+        if: steps.build.outcome == 'success' && env.SLACK_WEBHOOK_URL != ''
+        env:
+          SUMMARY: ${{ steps.check.outputs.summary }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          text="ChatGPT plugin: CKAN changed ($SUMMARY). A new plugin version is needed: $RUN_URL"
+          jq -n --arg text "$text" '{text: $text}' |
+            curl --fail --silent --show-error -X POST -H 'Content-Type: application/json' \
+              --data @- "$SLACK_WEBHOOK_URL"
+
+      - name: Save the state of this build
+        if: steps.build.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.OUTPUT_DIR }}/state.json
+          key: chatgpt-state-${{ github.run_id }}
+
+      - name: Summary
+        if: always()
+        env:
+          SUMMARY: ${{ steps.check.outputs.summary }}
+          BUILT: ${{ steps.build.outcome }}
+        run: |
+          {
+            echo "### ChatGPT plugin"
+            echo "- CKAN: ${SUMMARY:-check did not run}"
+            echo "- Build: ${BUILT:-skipped}"
+          } >> "$GITHUB_STEP_SUMMARY"
