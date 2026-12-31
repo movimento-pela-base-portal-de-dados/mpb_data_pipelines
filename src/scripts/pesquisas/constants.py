@@ -2,13 +2,13 @@
 
 from pathlib import Path
 
-from ckan_mpb import DocumentType, EducationStage, ThematicGroup
+from ckan_mpb import DocumentType, EducationStage, Lever, ThematicGroup
 
 # --------------------------------------------------------------------------------------------
 # Arquivos
 # --------------------------------------------------------------------------------------------
 
-DEFAULT_PLANILHA = Path("input/teste_organização_observatório_2022.xlsx")
+DEFAULT_PLANILHA = Path("input/input.xlsx")
 # Diretório de saída: recebe o YAML e os arquivos baixados. Os `path` de `files` no YAML são
 # relativos a este diretório.
 DEFAULT_SAIDA_DIR = Path("output")
@@ -22,7 +22,20 @@ ARQUIVOS_SUBDIR = "arquivos"
 
 # Abas lidas, uma por período. A aba `Metadados` (consolidado) é ignorada. Todas precisam ter o
 # mesmo cabeçalho.
-ABAS = ("2022", "2023", "2024", "2025-2026")
+ABAS = (
+    "2014",
+    "2015",
+    "2016",
+    "2017",
+    "2018",
+    "2019",
+    "2020",
+    "2021",
+    "2022",
+    "2023",
+    "2024",
+    "2025-2026",
+)
 LINHA_CABECALHO = 1
 
 # Cabeçalhos das colunas, sem os espaços nas pontas (`Título da Pesquisa ` tem um no fim).
@@ -57,6 +70,11 @@ COLUNAS_LINK = {
     COL_SUMARIO: DocumentType.SUMARIO_EXECUTIVO,
     COL_FICHA_SITE: DocumentType.FICHA_SITE,
 }
+# Colunas cujo link vira um recurso de link externo (`links` no YAML) quando não é um arquivo
+# (página, vídeo do YouTube...). Nas outras, o recurso só é publicado com o arquivo.
+COLUNAS_LINK_EXTERNO = (COL_LINK,)
+# Nome do recurso de link externo no CKAN.
+NOME_LINK_EXTERNO = "Link de acesso"
 
 # --------------------------------------------------------------------------------------------
 # Limpeza
@@ -126,6 +144,7 @@ PONTUACAO_FINAL = ".!?"
 
 # Separadores das colunas com vários valores. `dividir` não divide dentro de parênteses.
 SEPARADORES_ETAPA = (",", ";", " e ", "//", "\n")
+SEPARADORES_ALAVANCA = (",", ";", " e ", "//", "\n")
 SEPARADORES_PALAVRAS_CHAVE = (",", ";", "//", "\n")
 SEPARADORES_RECORTE = (",", ";", "//", "\n")
 SEPARADORES_LISTAS = {
@@ -147,10 +166,13 @@ VALORES_FORA_DO_LUGAR = {
 # Marca de dúvida deixada por quem preencheu (`Não?`, `MPB?`): o valor é usado, com aviso.
 MARCA_DUVIDA = "?"
 
-# Instrução na coluna `Palavras chave`: a pesquisa é publicada como privada.
+# Toda pesquisa é publicada como privada (`private: true`), sem exceção: só membros da
+# organização no CKAN a veem.
+PESQUISA_PRIVADA = True
+# Instrução na coluna `Palavras chave`: sai das tags e fica registrada como aviso no YAML.
 MARCAS_NAO_PUBLICAR = ("não publicar", "nao publicar")
 # Instrução na coluna `Formato do arquivo` (ou nas colunas de link): o arquivo é baixado e
-# publicado, mas a pesquisa vai como privada.
+# publicado; fica registrada como aviso no YAML.
 MARCAS_NAO_DIVULGAR = ("não divulgar", "nao divulgar", "nao_divulgar")
 
 # `Formato do arquivo` (slug) -> formato do recurso, usado quando o arquivo não tem extensão.
@@ -186,10 +208,22 @@ APELIDOS_TEMA = {
     "Políticas Educacionais": (ThematicGroup.POLITICAS_EDUCACIONAIS,),
     "Ensino e Aprendizagem": (ThematicGroup.ENSINO_APRENDIZAGEM,),
 }
-# Os textos de alavanca (`Formação docente`, `Currículo`...), tipo de estudo, observatório e
-# recorte já são as opções, sem acento.
+# Os textos de alavanca (`Formação docente`, `Material didático`...), tipo de estudo,
+# observatório e recorte já são as opções, sem acento. `Todas`/`Todos` em alavanca viram todas.
+APELIDOS_ALAVANCA = {
+    "Todas": tuple(Lever),
+    "Todos": tuple(Lever),
+}
+# `Todas`/`Todos`: infantil, fundamental e médio. EJA e ensino superior só quando escritos.
+ETAPAS_TODAS = (
+    EducationStage.EDUCACAO_INFANTIL,
+    EducationStage.ENSINO_FUNDAMENTAL,
+    EducationStage.ENSINO_MEDIO,
+)
 APELIDOS_ETAPA = {
-    "Todas": tuple(EducationStage),
+    "Todas": ETAPAS_TODAS,
+    "Todos": ETAPAS_TODAS,
+    "Educação de Jovens e Adultos": (EducationStage.EJA,),
 }
 
 # Caracteres que o CKAN não aceita nas tags (`ckan_mpb.constants.TAG_PATTERN`): trocados por

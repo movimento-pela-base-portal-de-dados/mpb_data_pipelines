@@ -21,8 +21,7 @@ fica comentada no YAML, com os erros, para não bloquear a publicação das outr
 
 Passos:
 
-1. Lê as abas `2022`, `2023`, `2024` e `2025-2026` (veja `ABAS` em `constants.py`; a aba
-   `Metadados` é ignorada).
+1. Lê as abas de `ABAS` em `constants.py`, uma por período (a aba `Metadados` é ignorada).
 2. Baixa os arquivos das colunas de recurso (`Link acesso`, `Relatório`, `Sumário`,
    `Ficha site`), pelo texto da célula, se ele for uma URL, ou pelo hiperlink (veja
    `download.py`). Com `--sem-download`, usa os arquivos já baixados por uma execução anterior.
@@ -31,12 +30,14 @@ Passos:
      (`CORRECOES`) e troca os marcadores de vazio (`0`, `#N/A`, `#REF!`, `-`, `N/a`) por nada;
    - título: tira a caixa alta, mantendo siglas e nomes próprios;
    - colunas com opções no schema (tema, alavanca, etapa, tipo de estudo, observatório,
-     recorte): convertidas para os enums do `ckan_mpb`, por apelido ou pelo texto;
+     recorte): convertidas para os enums do `ckan_mpb`, por apelido ou pelo texto; `Todas`
+     em alavanca vira todas as alavancas;
    - colunas de lista (público, tópico, apoio, realização): divididas, com grafias unificadas;
    - palavras-chave: tags válidas do CKAN, em minúsculas (menos siglas e nomes próprios);
    - resumo: partes separadas por `//` viram parágrafos e comentários `[Nome: ...]` saem;
    - tradução: separada em título alternativo e termos de busca.
-4. Valida cada pesquisa com o modelo `Research` e grava o YAML.
+4. Marca toda pesquisa como privada (`private: true`), valida cada uma com o modelo `Research`
+   e grava o YAML.
 """
 
 import argparse
@@ -51,6 +52,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import Any, TypeGuard
+from urllib.parse import urlparse
 
 import openpyxl
 import yaml
@@ -64,6 +66,7 @@ from ckan_mpb.constants import TAG_PATTERN
 from ..common import validate_entry
 from .constants import (
     ABAS,
+    APELIDOS_ALAVANCA,
     APELIDOS_ETAPA,
     APELIDOS_TEMA,
     ASPAS,
@@ -90,17 +93,23 @@ from .constants import (
     COL_TOPICO,
     COL_TRADUCAO,
     COLUNAS_LINK,
+    COLUNAS_LINK_EXTERNO,
     CORRECOES,
     DEFAULT_PLANILHA,
     DEFAULT_SAIDA_DIR,
+    DOWNLOAD_NAO_E_ARQUIVO,
+    DOWNLOAD_PULADO,
     DOWNLOAD_SEM_LINK,
     ENV_ARQUIVO,
     FORMATOS_ARQUIVO,
+    HOSTS_AUTENTICADOS,
     LINHA_CABECALHO,
     MARCA_DUVIDA,
     MARCAS_NAO_DIVULGAR,
     MARCAS_NAO_PUBLICAR,
+    NOME_LINK_EXTERNO,
     PARAGRAFO,
+    PESQUISA_PRIVADA,
     PONTUACAO_FINAL,
     PROPORCAO_MAIUSCULAS,
     RE_COMENTARIO_INTERNO,
@@ -114,6 +123,7 @@ from .constants import (
     SECAO_TITULO,
     SEPARADOR_PARTES_RESUMO,
     SEPARADOR_SECOES_TRADUCAO,
+    SEPARADORES_ALAVANCA,
     SEPARADORES_ETAPA,
     SEPARADORES_LISTAS,
     SEPARADORES_PALAVRAS_CHAVE,
@@ -313,6 +323,30 @@ def para_opcoes(
     return [o for o in opcoes if o in escolhidas], sem_opcao
 
 
+def link_externo(recurso: dict) -> str | None:
+    """O link do recurso, se ele não é um arquivo e deve ser publicado como link externo.
+
+    `nao_e_arquivo`: o download achou uma página, não um arquivo. `pulado` (`--sem-download`, sem
+    arquivo de uma execução anterior): o mesmo, menos no SharePoint, onde a falta do arquivo é
+    falha de download, não uma página.
+    """
+    links = [link for link in recurso["links"] if is_url(link)]
+    if not links:
+        return None
+    if recurso["status"] == DOWNLOAD_NAO_E_ARQUIVO:
+        return links[0]
+    if recurso["status"] == DOWNLOAD_PULADO:
+        return next(
+            (
+                link
+                for link in links
+                if not urlparse(link).netloc.lower().endswith(HOSTS_AUTENTICADOS)
+            ),
+            None,
+        )
+    return None
+
+
 def com_termos_proprios(texto: str) -> str:
     for termo in TERMOS_PROPRIOS:
         texto = re.sub(rf"\b{re.escape(termo)}\b", termo, texto, flags=re.IGNORECASE)
@@ -390,10 +424,9 @@ def limpar_pesquisas(pesquisas: list[dict], saida_dir: Path) -> list[dict[str, A
         nomes_usados.add(nome)
         research["name"] = nome
 
-        # Tema, alavanca, tipo de estudo e observatório: uma opção do schema.
+        # Tema, tipo de estudo e observatório: uma opção do schema.
         for coluna, campo, enum, apelidos in (
             (COL_TEMA, "thematic_group", ThematicGroup, APELIDOS_TEMA),
-            (COL_ALAVANCA, "lever", Lever, {}),
             (COL_TIPO_ESTUDO, "study_type", StudyType, {}),
             (COL_OBSERVATORIO, "observatory", Observatory, {}),
         ):
@@ -408,8 +441,9 @@ def limpar_pesquisas(pesquisas: list[dict], saida_dir: Path) -> list[dict[str, A
             if MARCA_DUVIDA in texto:
                 avisos.append(f"{coluna}: {texto!r} tem marca de dúvida")
 
-        # Etapa e recorte: várias opções do schema.
+        # Alavanca, etapa e recorte: várias opções do schema.
         for coluna, campo, enum, apelidos, separadores in (
+            (COL_ALAVANCA, "levers", Lever, APELIDOS_ALAVANCA, SEPARADORES_ALAVANCA),
             (COL_ETAPA, "education_stages", EducationStage, APELIDOS_ETAPA, SEPARADORES_ETAPA),
             (COL_RECORTE, "scopes", Scope, {}, SEPARADORES_RECORTE),
         ):
@@ -428,8 +462,11 @@ def limpar_pesquisas(pesquisas: list[dict], saida_dir: Path) -> list[dict[str, A
             else:
                 avisos.append(f"{COL_ANO}: {ano!r} não é um ano")
 
+        # Toda pesquisa vai como privada, inclusive as marcadas `Não divulgar`/`Não publicar`.
+        research["private"] = PESQUISA_PRIVADA
+
         # `Não divulgar` (no formato do arquivo ou nas colunas de link): o arquivo é baixado e
-        # publicado, mas a pesquisa vai como privada.
+        # publicado.
         textos = {coluna: linha[coluna] for coluna in (COL_FORMATO, *COLUNAS_LINK)}
         for tipo in tipos_documento:
             if tipo in recursos:
@@ -440,14 +477,12 @@ def limpar_pesquisas(pesquisas: list[dict], saida_dir: Path) -> list[dict[str, A
             if texto and any(marca in texto.casefold() for marca in MARCAS_NAO_DIVULGAR)
         ]
         if marcadas:
-            research["private"] = True
-            avisos.append(f"{marcadas[0]}; publicada como privada, com o arquivo")
+            avisos.append(f"{marcadas[0]}; marcada para não divulgar, publicada com o arquivo")
 
-        # Palavras-chave: `Não publicar` é instrução, não tag. A pesquisa vai como privada.
+        # Palavras-chave: `Não publicar` é instrução, não tag.
         palavras_chave = linha[COL_PALAVRAS_CHAVE] or ""
         if any(marca in palavras_chave.casefold() for marca in MARCAS_NAO_PUBLICAR):
-            research["private"] = True
-            avisos.append(f"{COL_PALAVRAS_CHAVE}: {palavras_chave!r}; publicada como privada")
+            avisos.append(f"{COL_PALAVRAS_CHAVE}: {palavras_chave!r}; instrução, não palavra-chave")
             palavras_chave = ""
         tags = []
         for parte in dividir(palavras_chave, SEPARADORES_PALAVRAS_CHAVE):
@@ -537,12 +572,22 @@ def limpar_pesquisas(pesquisas: list[dict], saida_dir: Path) -> list[dict[str, A
         # arquivo ou, sem extensão, da coluna `Formato do arquivo`.
         formato_planilha = FORMATOS_ARQUIVO.get(slugify(linha[COL_FORMATO] or "", "_"))
         arquivos = []
+        links_externos = []
+        tipos_link_externo = {COLUNAS_LINK[coluna] for coluna in COLUNAS_LINK_EXTERNO}
         for tipo in tipos_documento:
             recurso = recursos.get(tipo)
             if recurso is None:
                 continue
             if not recurso["caminho"]:
-                if recurso["status"] != DOWNLOAD_SEM_LINK:
+                url = link_externo(recurso) if tipo in tipos_link_externo else None
+                if url:
+                    links_externos.append(
+                        {"name": NOME_LINK_EXTERNO, "url": url, "document_type": str(tipo)}
+                    )
+                    avisos.append(
+                        f"recurso `{tipo}`: não é um arquivo; publicado como link externo"
+                    )
+                elif recurso["status"] != DOWNLOAD_SEM_LINK:
                     avisos.append(f"recurso `{tipo}`: arquivo não baixado ({recurso['status']})")
                 continue
             extensao = PurePosixPath(recurso["caminho"]).suffix.lstrip(".").lower()
@@ -554,6 +599,8 @@ def limpar_pesquisas(pesquisas: list[dict], saida_dir: Path) -> list[dict[str, A
             arquivos.append({k: v for k, v in arquivo.items() if v is not None})
         if arquivos:
             research["files"] = arquivos
+        if links_externos:
+            research["links"] = links_externos
         # `Relatório`, `Sumário` e `Ficha site` às vezes têm um nome de arquivo, e não um link.
         for coluna in (COL_RELATORIO, COL_SUMARIO, COL_FICHA_SITE):
             recurso = recursos.get(COLUNAS_LINK[coluna])

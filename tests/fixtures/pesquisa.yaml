@@ -32,16 +32,16 @@ dataset_fields:
 
   - field_name: alavanca
     label: Alavanca
-    preset: select
+    preset: multiple_select
     choices:
-      - value: todas
-        label: Todas
       - value: avaliacao
         label: Avaliação
       - value: curriculo
         label: Currículo
       - value: formacao_docente
         label: Formação Docente
+      - value: material_didatico
+        label: Material Didático
 
   - field_name: etapa
     label: Etapa de ensino
@@ -53,12 +53,15 @@ dataset_fields:
         label: Ensino Fundamental
       - value: ensino_medio
         label: Ensino Médio
+      - value: eja
+        label: Educação de Jovens e Adultos (EJA)
+      - value: ensino_superior
+        label: Ensino Superior
 
   - field_name: tag_string
     label: Palavras-chave
     preset: tag_string_autocomplete
     form_placeholder: "ex.: currículo, BNCC, ensino médio"
-    required: true
 
   - field_name: tipo_estudo
     label: Tipo de estudo

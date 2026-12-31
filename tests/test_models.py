@@ -53,12 +53,11 @@ def test_build_with_enums(tmp_path: Path) -> None:
     ("field", "value", "location"),
     [
         ("title", "", "title"),
-        ("keywords", [], "keywords"),
         ("keywords", ["BNCC", "x"], "keywords.1"),
         ("keywords", ["BNCC", "BNCC"], "keywords"),
         ("thematic_group", "Implementação da BNCC", "thematic_group"),
-        ("lever", "Currículo", "lever"),
-        ("education_stages", ["ensino_superior"], "education_stages.0"),
+        ("levers", ["Currículo"], "levers.0"),
+        ("education_stages", ["pos_graduacao"], "education_stages.0"),
         ("education_stages", "ensino_medio", "education_stages"),
         ("scopes", ["brasil", "brasil"], "scopes"),
         ("year", "two thousand", "year"),
@@ -75,7 +74,7 @@ def test_invalid_field(entry: dict[str, Any], field: str, value: Any, location: 
     assert location in {".".join(map(str, e["loc"])) for e in exc.value.errors()}
 
 
-@pytest.mark.parametrize("field", ["name", "title", "keywords"])
+@pytest.mark.parametrize("field", ["name", "title"])
 def test_required_field(entry: dict[str, Any], field: str) -> None:
     del entry[field]
     with pytest.raises(ValidationError):
@@ -83,12 +82,12 @@ def test_required_field(entry: dict[str, Any], field: str) -> None:
 
 
 def test_optional_fields_can_be_left_out() -> None:
-    research = Research(name="minimal", title="Minimal", keywords=["BNCC"])
+    research = Research(name="minimal", title="Minimal")
+    assert research.keywords == []
     assert research.to_ckan() == {
         "type": "pesquisa",
         "name": "minimal",
         "title": "Minimal",
-        "tag_string": "BNCC",
         "private": False,
     }
 
@@ -136,9 +135,9 @@ def test_from_ckan_round_trip(entry: dict[str, Any]) -> None:
     assert loaded.files == [] and loaded.links == []
 
 
-def test_from_ckan_without_tags_is_invalid() -> None:
-    with pytest.raises(ValidationError, match="keywords"):
-        Research.from_ckan({"name": "no-tags", "title": "No tags", "tags": []})
+def test_from_ckan_without_tags() -> None:
+    research = Research.from_ckan({"name": "no-tags", "title": "No tags", "tags": []})
+    assert research.keywords == []
 
 
 def test_assignment_is_validated(entry: dict[str, Any]) -> None:

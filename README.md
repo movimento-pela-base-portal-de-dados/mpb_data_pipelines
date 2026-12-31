@@ -79,7 +79,7 @@ from ckan_mpb import (
 research = Research(
     name="minha-pesquisa",  # slug da URL (/pesquisa/minha-pesquisa): minúsculas, números, - e _
     title="Minha pesquisa",  # obrigatório
-    keywords=["BNCC", "currículo"],  # obrigatório: ao menos uma tag
+    keywords=["BNCC", "currículo"],  # opcional
     # Campos de escolha usam enums, com as opções do schema do CKAN.
     thematic_group=ThematicGroup.IMPLEMENTACAO_BNCC,
     education_stages=[EducationStage.ENSINO_FUNDAMENTAL, EducationStage.ENSINO_MEDIO],
@@ -157,9 +157,9 @@ removê-la definitivamente (**Admin → Lixeira**).
 |---|---|---|---|
 | `name` | `name` (URL) | texto (slug) | sim |
 | `title` | `title` | texto | sim |
-| `keywords` | `tag_string` | lista de textos | sim |
+| `keywords` | `tag_string` | lista de textos | |
 | `thematic_group` | `tema` | `ThematicGroup` | |
-| `lever` | `alavanca` | `Lever` | |
+| `levers` | `alavanca` | lista de `Lever` | |
 | `education_stages` | `etapa` | lista de `EducationStage` | |
 | `study_type` | `tipo_estudo` | `StudyType` | |
 | `year` | `ano` | número inteiro | |
@@ -209,12 +209,22 @@ Um comando lê a planilha, gera o YAML e roda o `validate` e o `publish`:
 
 ```bash
 uv run playwright install chromium   # uma vez, para baixar os arquivos do SharePoint
+```
 
+```bash
+uv run python -m scripts.pesquisas.planilha_para_yaml --planilha input/input.xlsx
+```
+
+```bash
 # Mostra o que seria enviado, sem publicar.
 uv run python -m scripts.pesquisas --dry-run
 
 # Publica.
 uv run python -m scripts.pesquisas
+```
+
+```bash
+uv run python -m scripts.validate output/pesquisas.yaml [--schema tests/fixtures/pesquisa.yaml]
 ```
 
 Os passos, em ordem (se um falha, os seguintes não rodam):

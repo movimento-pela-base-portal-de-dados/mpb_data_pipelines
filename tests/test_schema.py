@@ -28,9 +28,9 @@ def test_new_choice_in_ckan(schema: dict[str, Any]) -> None:
 
 def test_choice_removed_from_ckan(schema: dict[str, Any]) -> None:
     choices = field(schema, "alavanca")["choices"]
-    choices[:] = [c for c in choices if c["value"] != "todas"]
+    choices[:] = [c for c in choices if c["value"] != "material_didatico"]
     assert compare_schema(schema) == [
-        "alavanca: Lever has values ['todas'] that CKAN does not accept"
+        "alavanca: Lever has values ['material_didatico'] that CKAN does not accept"
     ]
 
 

@@ -355,7 +355,7 @@ def baixar_arquivos(pesquisas: list[dict], saida_dir: Path) -> None:
     with client, sharepoint or contextlib.nullcontext():
         for i, pesquisa in enumerate(pesquisas, start=1):
             for recurso in pesquisa["recursos"]:
-                # `Não divulgar` também é baixado: a pesquisa vai como privada, com o arquivo.
+                # `Não divulgar` também é baixado e publicado (toda pesquisa vai como privada).
                 destino = destino_do_recurso(saida_dir, pesquisa, recurso)
                 resultado = baixar_arquivo(client, sharepoint, recurso["links"], destino)
                 registrar_download(recurso, resultado, saida_dir)

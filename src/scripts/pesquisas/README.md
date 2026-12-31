@@ -21,10 +21,12 @@ uv run python -m scripts.publish output/pesquisas.yaml [--dry-run]
 
 O script:
 
-1. lê as abas `2022`, `2023`, `2024` e `2025-2026` (ignora a `Metadados`);
+1. lê as abas de `ABAS` em `constants.py` (ignora a `Metadados`);
 2. baixa os arquivos das colunas de link para `output/arquivos/<aba>/<linha>/<tipo>/`. Os links
    do SharePoint são baixados com o Playwright, logado com a conta do `.env`. Com
-   `--sem-download`, usa os arquivos que uma execução anterior baixou;
+   `--sem-download`, usa os arquivos que uma execução anterior baixou. Quando o `Link acesso`
+   não é um arquivo (uma página, um vídeo do YouTube), ele vai como link externo (`links` no
+   YAML); nas outras colunas de link, o recurso só é publicado com o arquivo;
 3. limpa e normaliza as colunas (erros de digitação, marcadores de vazio, caixa alta,
    separadores) e converte as opções (tema, alavanca, etapa...) para os enums do `ckan_mpb`;
 4. valida cada pesquisa com o modelo `Research` e grava o YAML.
@@ -34,11 +36,20 @@ da limpeza (o que não coube no schema). Uma pesquisa inválida fica comentada, 
 o `publish` não envia nada se alguma entrada do arquivo for inválida. Para corrigir, altere a
 planilha e gere o YAML de novo.
 
+Toda pesquisa vai com `private: true`, sem exceção: no CKAN, só membros da organização a veem.
+
 Instruções na planilha:
 
-- `Não publicar` em `Palavras chave`: a pesquisa fica sem tags e, por isso, inválida e comentada.
-- `Não divulgar` em `Formato do arquivo` ou nas colunas de link: a pesquisa vai com
-  `private: true`, com o arquivo.
+- `Não publicar` em `Palavras chave`: não vira tag; se a célula só tiver isso, a pesquisa vai sem
+  palavras-chave.
+- `Não divulgar` em `Formato do arquivo` ou nas colunas de link: o arquivo é publicado mesmo assim;
+  a marca fica como aviso no YAML.
+
+Alavanca: `Todas` ou `Todos` viram todas as alavancas (Avaliação, Currículo, Formação Docente e
+Material Didático).
+
+Etapa de ensino: `Todas` ou `Todos` viram Educação Infantil, Ensino Fundamental e Ensino Médio. EJA
+e Ensino Superior são opções à parte e só entram quando escritas na célula.
 
 O `publish` só cria pesquisas: uma pesquisa que já existe no CKAN é informada como erro e não é
 alterada.
