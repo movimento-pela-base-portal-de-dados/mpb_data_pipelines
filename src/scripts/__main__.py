@@ -2,10 +2,9 @@
 
 Uso:
 
-    uv run python -m scripts.pesquisas [--planilha PATH] [--saida-dir DIR] [--sem-download]
-        [--dry-run]
+    uv run python -m scripts [--planilha PATH] [--saida-dir DIR] [--sem-download] [--dry-run]
 
-1. `planilha_para_yaml`: lê a planilha, baixa os arquivos e grava `<saida-dir>/pesquisas.yaml`.
+1. `scripts.extractor`: lê a planilha, baixa os arquivos e grava `<saida-dir>/pesquisas.yaml`.
 2. `scripts.validate`: valida o YAML e compara o modelo com o schema do CKAN em `CKAN_URL`.
 3. `scripts.publish`: cria no CKAN as pesquisas que ainda não existem (com `--dry-run`, só mostra
    o que seria enviado).
@@ -20,8 +19,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import publish, validate
-from . import planilha_para_yaml
+from . import extractor, publish, validate
 from .constants import DEFAULT_PLANILHA, DEFAULT_SAIDA_DIR, YAML_NOME
 
 
@@ -56,7 +54,7 @@ def main(argv: list[str] | None = None) -> None:
     yaml_path = str(Path(args.saida_dir) / YAML_NOME)
 
     passos: list[tuple[str, Callable[[list[str]], None], list[str]]] = [
-        ("1/3 planilha -> YAML", planilha_para_yaml.main, argv_planilha),
+        ("1/3 extractor", extractor.main, argv_planilha),
         ("2/3 validação", validate.main, [yaml_path]),
         ("3/3 publicação", publish.main, [yaml_path, *(["--dry-run"] if args.dry_run else [])]),
     ]

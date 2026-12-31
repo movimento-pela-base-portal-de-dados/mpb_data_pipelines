@@ -2,8 +2,7 @@
 
 Uso:
 
-    uv run python -m scripts.pesquisas.planilha_para_yaml [--planilha PATH] [--saida-dir DIR]
-        [--sem-download]
+    uv run python -m scripts.extractor [--planilha PATH] [--saida-dir DIR] [--sem-download]
 
 Saída (em `--saida-dir`, padrão `output/`):
 
@@ -21,10 +20,12 @@ fica comentada no YAML, com os erros, para não bloquear a publicação das outr
 
 Passos:
 
-1. Lê as abas de `ABAS` em `constants.py`, uma por período (a aba `Metadados` é ignorada).
+1. Lê as abas de `ABAS` em `scripts/constants.py`, uma por período (a aba `Metadados` é
+   ignorada).
 2. Baixa os arquivos das colunas de recurso (`Link acesso`, `Relatório`, `Sumário`,
    `Ficha site`), pelo texto da célula, se ele for uma URL, ou pelo hiperlink (veja
-   `download.py`). Com `--sem-download`, usa os arquivos já baixados por uma execução anterior.
+   `scripts/download.py`). Com `--sem-download`, usa os arquivos já baixados por uma execução
+   anterior.
 3. Limpa e normaliza cada coluna:
    - todas: tira caracteres invisíveis e espaços repetidos, corrige erros de digitação
      (`CORRECOES`) e troca os marcadores de vazio (`0`, `#N/A`, `#REF!`, `-`, `N/a`) por nada;
@@ -63,7 +64,7 @@ from openpyxl.utils.cell import coordinate_from_string
 from ckan_mpb import EducationStage, Lever, Observatory, Research, Scope, StudyType, ThematicGroup
 from ckan_mpb.constants import TAG_PATTERN
 
-from ..common import validate_entry
+from .common import validate_entry
 from .constants import (
     ABAS,
     APELIDOS_ALAVANCA,
@@ -670,7 +671,7 @@ def bloco_yaml(pesquisa: dict[str, Any]) -> str:
 def escrever_yaml(caminho: Path, planilha: Path, pesquisas: list[dict[str, Any]]) -> None:
     gerado_em = datetime.now(UTC).isoformat(timespec="seconds")
     cabecalho = (
-        "# Gerado por `scripts.pesquisas.planilha_para_yaml`. Corrija a planilha e gere de novo:\n"
+        "# Gerado por `scripts.extractor`. Corrija a planilha e gere de novo:\n"
         "# edições à mão se perdem na próxima geração.\n"
         f"# Planilha: {planilha.name}\n"
         f"# Gerado em: {gerado_em}\n"

@@ -4,9 +4,9 @@ import openpyxl
 import pytest
 
 from ckan_mpb import EducationStage, Lever
+from scripts import __main__ as entrypoint
+from scripts import constants, extractor
 from scripts.common import build_research, read_entries
-from scripts.pesquisas import __main__ as entrypoint
-from scripts.pesquisas import constants, planilha_para_yaml
 
 HEADERS = [value for name, value in vars(constants).items() if name.startswith("COL_")]
 
@@ -50,9 +50,7 @@ def test_writes_yaml_for_publish(tmp_path: Path, capsys: pytest.CaptureFixture[s
     files_dir.mkdir(parents=True)
     (files_dir / "relatorio.pdf").write_bytes(b"%PDF")
 
-    planilha_para_yaml.main(
-        ["--planilha", str(sheet), "--saida-dir", str(out_dir), "--sem-download"]
-    )
+    extractor.main(["--planilha", str(sheet), "--saida-dir", str(out_dir), "--sem-download"])
     assert "2 pesquisas (2 com avisos, 0 inválidas e comentadas)" in capsys.readouterr().out
 
     yaml_file = out_dir / constants.YAML_NOME
@@ -79,7 +77,7 @@ def test_writes_yaml_for_publish(tmp_path: Path, capsys: pytest.CaptureFixture[s
 
 
 def test_invalid_entry_is_commented_out() -> None:
-    block = planilha_para_yaml.bloco_yaml(
+    block = extractor.bloco_yaml(
         {
             "aba": "2024",
             "linha": 6,
@@ -107,7 +105,7 @@ def test_invalid_entry_is_commented_out() -> None:
     ],
 )
 def test_education_stages(text: str, expected: list[str]) -> None:
-    stages, unmatched = planilha_para_yaml.para_opcoes(
+    stages, unmatched = extractor.para_opcoes(
         text, EducationStage, constants.APELIDOS_ETAPA, constants.SEPARADORES_ETAPA
     )
     assert (stages, unmatched) == (expected, [])
@@ -123,7 +121,7 @@ def test_education_stages(text: str, expected: list[str]) -> None:
     ],
 )
 def test_levers(text: str, expected: list[str]) -> None:
-    levers, unmatched = planilha_para_yaml.para_opcoes(
+    levers, unmatched = extractor.para_opcoes(
         text, Lever, constants.APELIDOS_ALAVANCA, constants.SEPARADORES_ALAVANCA
     )
     assert (levers, unmatched) == (expected, [])
@@ -141,13 +139,13 @@ def test_levers(text: str, expected: list[str]) -> None:
 )
 def test_external_link(status: str, link: str, expected: str | None) -> None:
     resource = {"links": [link], "status": status}
-    assert planilha_para_yaml.link_externo(resource) == expected
+    assert extractor.link_externo(resource) == expected
 
 
 def test_entrypoint_runs_all_steps(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     calls: list[tuple[str, list[str]]] = []
     for name, module in (
-        ("planilha", entrypoint.planilha_para_yaml),
+        ("planilha", entrypoint.extractor),
         ("validate", entrypoint.validate),
         ("publish", entrypoint.publish),
     ):
@@ -174,7 +172,7 @@ def test_entrypoint_stops_when_a_step_fails(monkeypatch: pytest.MonkeyPatch) -> 
     def publish(argv: list[str]) -> None:
         raise AssertionError("publish must not run")
 
-    monkeypatch.setattr(entrypoint.planilha_para_yaml, "main", lambda argv: None)
+    monkeypatch.setattr(entrypoint.extractor, "main", lambda argv: None)
     monkeypatch.setattr(entrypoint.validate, "main", invalid)
     monkeypatch.setattr(entrypoint.publish, "main", publish)
 
